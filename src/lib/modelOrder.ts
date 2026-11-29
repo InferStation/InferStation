@@ -1,23 +1,23 @@
 // 2026-11 models added to the weekly bench. Their display names come from
 // bench/registry.yaml (`name`) unchanged; see canonicalModelName.
 export const REGISTRY_NAMED_MODELS = [
-  "qwen3.8-27b",
-  "qwen3.8-flash-next",
-  "deepseek-v4-flash-0731",
+  "lfm3-1.7b",
   "nemotron-3.5-super-vl-120b-a12b",
+  "lfm2.5-24b-a2b",
   "nemotron-3.5-bolt-74b-a9b",
-  "nemotron-3.5-lightning-30b-a3b",
-  "nemotron-3.5-bolt-e4b",
   "minicpm-v-4.7-35b-a3b",
   "minicpm-v-4.7-1b",
+  "nemotron-3.5-bolt-e4b",
+  "mimo-v2.6-distill-qwen-9b",
   "minicpm5-2b",
-  "ling-3.0-flash",
   "ling-3.0-tiny",
+  "qwen3.8-flash-next",
   "granite-4.2-30b",
   "granite-4.2-8b",
-  "lfm2.5-24b-a2b",
-  "lfm3-1.7b",
-  "mimo-v2.6-distill-qwen-9b",
+  "qwen3.8-27b",
+  "ling-3.0-flash",
+  "nemotron-3.5-lightning-30b-a3b",
+  "deepseek-v4-flash-0731",
 ];
 
 export const MODEL_RELEASE_ORDER = [

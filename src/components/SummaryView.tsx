@@ -19,6 +19,25 @@ const MODEL_RELEASE_DATES: Record<string, string> = {
   "Qwen3.6-35B-A3B": "2026-04-15",
   "Qwen3.6-27B": "2026-04-21",
   "MiMo-V2.5": "2026-04-27",
+  // 2026-11 weekly models: Hugging Face creation date of the original weights repo
+  // (GGUF repo when the card names no base model).
+  "DeepSeek-V4-Flash-0731": "2026-07-31",
+  "Nemotron-3.5-Lightning-30B-A3B": "2026-08-01",
+  "Ling-3.0-flash": "2026-08-02",
+  "Qwen3.8-27B": "2026-08-05",
+  "Granite-4.2-30B": "2026-08-07",
+  "Granite-4.2-8B": "2026-08-07",
+  "Qwen3.8-Flash-Next": "2026-08-24",
+  "Ling-3.0-tiny": "2026-08-30",
+  "MiniCPM5-2B": "2026-09-05",
+  "MiMo-V2.6-Distill-Qwen-9B": "2026-09-21",
+  "Nemotron-3.5-Bolt-E4B": "2026-10-05",
+  "MiniCPM-V-4.7-1B": "2026-10-06",
+  "MiniCPM-V-4.7-35B-A3B": "2026-10-07",
+  "Nemotron-3.5-Bolt-74B-A9B": "2026-10-09",
+  "Nemotron-3.5-Super-VL-120B-A12B": "2026-10-12",
+  "LFM2.5-24B-A2B": "2026-10-12",
+  "LFM3-1.7B": "2026-10-23",
 };
 
 type PerfSlot = "BF16" | "8b" | "4b";
