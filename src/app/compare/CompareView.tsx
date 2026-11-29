@@ -139,6 +139,23 @@ interface ModelGroup {
 // Sidebar order: base-model release date, newest first. Same-day releases keep
 // the larger/flagship models first.
 const MODEL_RELEASE_ORDER = [
+  "qwen3.8-27b",
+  "qwen3.8-flash-next",
+  "deepseek-v4-flash-0731",
+  "nemotron-3.5-super-vl-120b-a12b",
+  "nemotron-3.5-bolt-74b-a9b",
+  "nemotron-3.5-lightning-30b-a3b",
+  "nemotron-3.5-bolt-e4b",
+  "minicpm-v-4.7-35b-a3b",
+  "minicpm-v-4.7-1b",
+  "minicpm5-2b",
+  "ling-3.0-flash",
+  "ling-3.0-tiny",
+  "granite-4.2-30b",
+  "granite-4.2-8b",
+  "lfm2.5-24b-a2b",
+  "lfm3-1.7b",
+  "mimo-v2.6-distill-qwen-9b",
   "mimo-v2.5",
   "qwen3.6-27b",
   "qwen3.6-35b-a3b",

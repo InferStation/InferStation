@@ -358,5 +358,36 @@ class LlamaGpuGrowthTests(unittest.TestCase):
             self.run_unit([oom], entry=dict(self.ENTRY, tp=1))
 
 
+class SplitGgufAndWeeklyHostTests(unittest.TestCase):
+    def test_single_file_gguf_is_one_part(self):
+        self.assertEqual(bench_batch.gguf_parts("Model-Q4_K_M.gguf"), ["Model-Q4_K_M.gguf"])
+
+    def test_split_gguf_lists_every_part(self):
+        self.assertEqual(
+            bench_batch.gguf_parts("Q2/M-Q2-00001-of-00003.gguf"),
+            ["Q2/M-Q2-00001-of-00003.gguf", "Q2/M-Q2-00002-of-00003.gguf", "Q2/M-Q2-00003-of-00003.gguf"],
+        )
+
+    def test_split_gguf_size_sums_parts(self):
+        sizes = {"/m/Q2/M-00001-of-00002.gguf": 3, "/m/Q2/M-00002-of-00002.gguf": 4}
+        with mock.patch.object(bench_batch, "host_file_size", side_effect=sizes.__getitem__):
+            self.assertEqual(bench_batch.host_model_size("/m/Q2/M-00001-of-00002.gguf"), 7)
+
+    def test_weekly_hosts_limits_expansion(self):
+        runs = [
+            {"host": "dgx-spark-01", "model": "big", "quant": "Q2", "npls": [1, 4],
+             "weekly_hosts": ["ryzen-ai-max-395-03"]},
+            {"host": "dgx-spark-01", "model": "small", "quant": "Q4", "npls": [1, 4]},
+        ]
+        out = bench_batch.expand_weekly_runs(runs)
+        hosts = {(r["model"], r["host"]) for r in out}
+        self.assertIn(("big", "dgx-spark-01"), hosts)
+        self.assertIn(("big", "ryzen-ai-max-395-03"), hosts)
+        self.assertNotIn(("big", "rtx-4090-sh"), hosts)
+        self.assertNotIn(("big", "radeon-r9700-sh"), hosts)
+        self.assertIn(("small", "rtx-4090-sh"), hosts)
+        self.assertFalse(any("weekly_hosts" in r for r in out))
+
+
 if __name__ == "__main__":
     unittest.main()

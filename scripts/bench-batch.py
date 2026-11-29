@@ -289,16 +289,22 @@ def expand_weekly_runs(runs: list[dict]) -> list[dict]:
     filter by public host slug, so synthesize equivalent host-specific entries
     for Halo, 4090, and R9700 while preserving explicit entries in the registry.
     """
-    expanded = [dict(r) for r in runs]
+    expanded = [{k: v for k, v in r.items() if k != "weekly_hosts"} for r in runs]
     seen = {run_key(r) for r in expanded}
     templates = [r for r in runs if r.get("host") == WEEKLY_TEMPLATE_HOST]
     for host, backend_map in WEEKLY_BACKEND_MAP.items():
         for template in templates:
+            # `weekly_hosts` limits a template to the hosts whose memory holds it
+            # (big MoE models only fit the 128 GB unified-memory boxes).
+            allowed = template.get("weekly_hosts")
+            if allowed is not None and host not in allowed:
+                continue
             src_backend = template.get("backend", "cuda")
             dst_backend = backend_map.get(src_backend)
             if not dst_backend:
                 continue
             entry = dict(template)
+            entry.pop("weekly_hosts", None)
             entry["host"] = host
             entry["backend"] = dst_backend
             entry.pop("image", None)
@@ -421,6 +427,24 @@ def host_readlink(path: str) -> str:
         capture=True,
     ).strip()
     return out.removeprefix("/hostfs")
+
+
+SPLIT_GGUF_RE = re.compile(r"^(?P<stem>.*)-00001-of-(?P<total>\d{5})\.gguf$")
+
+
+def gguf_parts(filename: str) -> list[str]:
+    """All files of a GGUF: the name itself, or every part of a split GGUF."""
+    m = SPLIT_GGUF_RE.match(filename)
+    if not m:
+        return [filename]
+    total = int(m.group("total"))
+    return [f"{m.group('stem')}-{i:05d}-of-{total:05d}.gguf" for i in range(1, total + 1)]
+
+
+def host_model_size(path: str) -> int:
+    """Bytes of a model file, summing every part of a split GGUF."""
+    directory, name = os.path.split(path)
+    return sum(host_file_size(f"{directory}/{part}") for part in gguf_parts(name))
 
 
 def host_file_size(path: str) -> int:
@@ -711,15 +735,20 @@ def ensure_model(host_cfg: dict, model_slug: str, model_def: dict, quant: str) -
         return snap_dir
 
     # Default: single-file GGUF.
-    fn = qdef["filename"]
+    # Split GGUFs ("<name>-00001-of-0000N.gguf") download every part; llama.cpp
+    # loads the first part and finds the rest next to it.
+    first_fn = qdef["filename"]
     model_dir = f"{host_cfg['models_root']}/{host_dir}"
-    path = f"{model_dir}/{fn}"
-    if host_test(path):
+    path = f"{model_dir}/{first_fn}"
+    parts = gguf_parts(first_fn)
+    if all(host_test(f"{model_dir}/{part}") for part in parts):
         print(f"[ok] {path} already present")
         return path
     repo = qdef.get("hf_repo") or model_def.get("hf_repo")
     download_url = qdef.get("download_url")
     download_url = os.path.expandvars(download_url) if download_url else download_url
+    if download_url and len(parts) > 1:
+        raise RuntimeError(f"download_url is single-file only; split GGUF {model_slug}:{quant} needs hf_repo")
     if download_url and "$" in download_url:
         if not repo:
             raise RuntimeError(f"unset variable in download_url {download_url!r}; set INFERSTATION_MODEL_MIRROR")
@@ -727,55 +756,59 @@ def ensure_model(host_cfg: dict, model_slug: str, model_def: dict, quant: str) -
         download_url = None
     if not download_url and not repo:
         raise RuntimeError(f"missing {path} and no hf_repo configured for {model_slug}:{quant}")
-    url = download_url or f"{HF_ENDPOINT}/{repo}/resolve/main/{fn}"
-    print(f"[dl] {url} -> {path}")
-    sh(
-        f"{DOCKER} run --rm -v /:/hostfs alpine:3 "
-        f"sh -c {shlex.quote(f'mkdir -p /hostfs{model_dir}')}"
-    )
-    # curlimages/curl runs as uid 100; the model dir was created by alpine
-    # (root) so we need --user 0:0 to be able to write into it.
-    dst = f"/dst/{fn}"
-    partial = f"{dst}.partial"
-    curl_cmd = (
-        "set -eu; "
-        "if [ -n \"${HF_TOKEN:-}\" ]; then "
-        "set -- -H \"Authorization: Bearer ${HF_TOKEN}\"; else set --; fi; "
-        f"expected=$(curl -fsSIL --retry 8 --retry-all-errors --retry-delay 5 "
-        f"--connect-timeout 30 \"$@\" {shlex.quote(url)} | "
-        "awk 'tolower($1) == \"content-length:\" { gsub(\"\\r\", \"\", $2); n=$2 } END { print n }'); "
-        "if [ -z \"$expected\" ] || [ \"$expected\" -le 0 ]; then "
-        "echo \"missing content length\" >&2; exit 1; fi; "
-        f"current=$([ -f {shlex.quote(partial)} ] && wc -c < {shlex.quote(partial)} || echo 0); "
-        f"if [ \"$current\" -gt \"$expected\" ]; then rm -f {shlex.quote(partial)}; current=0; fi; "
-        "attempt=1; while :; do "
-        f"curl -fL --retry 2 --retry-all-errors --retry-delay 5 --connect-timeout 30 "
-        f"--continue-at - \"$@\" -o {shlex.quote(partial)} {shlex.quote(url)} || true; "
-        f"current=$([ -f {shlex.quote(partial)} ] && wc -c < {shlex.quote(partial)} || echo 0); "
-        "if [ \"$current\" -eq \"$expected\" ]; then break; fi; "
-        f"if [ \"$attempt\" -ge {DOWNLOAD_ATTEMPTS} ]; then exit 1; fi; "
-        "delay=$((attempt * 10)); echo \"download retry $attempt "
-        f"/{DOWNLOAD_ATTEMPTS} in ${{delay}}s\" >&2; sleep \"$delay\"; "
-        "attempt=$((attempt + 1)); done; "
-        f"actual=$(wc -c < {shlex.quote(partial)}); "
-        "if [ -z \"$expected\" ] || [ \"$expected\" -le 0 ] || [ \"$actual\" -ne \"$expected\" ]; then "
-        "echo \"download size mismatch: expected=$expected actual=$actual\" >&2; exit 1; fi; "
-        f"mv -f {shlex.quote(partial)} {shlex.quote(dst)}"
-    )
-    use_hf_auth = bool(HF_TOKEN and not download_url)
-    token_env = "-e HF_TOKEN=<redacted> " if use_hf_auth else ""
-    # `docker run -e NAME` inherits NAME without embedding its value in argv.
-    token_run_env = "-e HF_TOKEN " if use_hf_auth else ""
-    cmd = (
-        f"{DOCKER} run --rm --network host --user 0:0 "
-        f"-v {shlex.quote(model_dir)}:/dst "
-        f"{token_run_env}"
-        f"curlimages/curl:8.10.1 "
-        f"sh -c {shlex.quote(curl_cmd)}"
-    )
-    display_cmd = cmd.replace(token_run_env, token_env) if token_run_env else cmd
-    print(f"$ {display_cmd}", flush=True)
-    subprocess.run(cmd, shell=True, check=True)
+    for fn in parts:
+        if host_test(f"{model_dir}/{fn}"):
+            continue
+        url = download_url or f"{HF_ENDPOINT}/{repo}/resolve/main/{fn}"
+        print(f"[dl] {url} -> {model_dir}/{fn}")
+        part_dir = os.path.dirname(f"{model_dir}/{fn}")
+        sh(
+            f"{DOCKER} run --rm -v /:/hostfs alpine:3 "
+            f"sh -c {shlex.quote(f'mkdir -p /hostfs{part_dir}')}"
+        )
+        # curlimages/curl runs as uid 100; the model dir was created by alpine
+        # (root) so we need --user 0:0 to be able to write into it.
+        dst = f"/dst/{fn}"
+        partial = f"{dst}.partial"
+        curl_cmd = (
+            "set -eu; "
+            "if [ -n \"${HF_TOKEN:-}\" ]; then "
+            "set -- -H \"Authorization: Bearer ${HF_TOKEN}\"; else set --; fi; "
+            f"expected=$(curl -fsSIL --retry 8 --retry-all-errors --retry-delay 5 "
+            f"--connect-timeout 30 \"$@\" {shlex.quote(url)} | "
+            "awk 'tolower($1) == \"content-length:\" { gsub(\"\\r\", \"\", $2); n=$2 } END { print n }'); "
+            "if [ -z \"$expected\" ] || [ \"$expected\" -le 0 ]; then "
+            "echo \"missing content length\" >&2; exit 1; fi; "
+            f"current=$([ -f {shlex.quote(partial)} ] && wc -c < {shlex.quote(partial)} || echo 0); "
+            f"if [ \"$current\" -gt \"$expected\" ]; then rm -f {shlex.quote(partial)}; current=0; fi; "
+            "attempt=1; while :; do "
+            f"curl -fL --retry 2 --retry-all-errors --retry-delay 5 --connect-timeout 30 "
+            f"--continue-at - \"$@\" -o {shlex.quote(partial)} {shlex.quote(url)} || true; "
+            f"current=$([ -f {shlex.quote(partial)} ] && wc -c < {shlex.quote(partial)} || echo 0); "
+            "if [ \"$current\" -eq \"$expected\" ]; then break; fi; "
+            f"if [ \"$attempt\" -ge {DOWNLOAD_ATTEMPTS} ]; then exit 1; fi; "
+            "delay=$((attempt * 10)); echo \"download retry $attempt "
+            f"/{DOWNLOAD_ATTEMPTS} in ${{delay}}s\" >&2; sleep \"$delay\"; "
+            "attempt=$((attempt + 1)); done; "
+            f"actual=$(wc -c < {shlex.quote(partial)}); "
+            "if [ -z \"$expected\" ] || [ \"$expected\" -le 0 ] || [ \"$actual\" -ne \"$expected\" ]; then "
+            "echo \"download size mismatch: expected=$expected actual=$actual\" >&2; exit 1; fi; "
+            f"mv -f {shlex.quote(partial)} {shlex.quote(dst)}"
+        )
+        use_hf_auth = bool(HF_TOKEN and not download_url)
+        token_env = "-e HF_TOKEN=<redacted> " if use_hf_auth else ""
+        # `docker run -e NAME` inherits NAME without embedding its value in argv.
+        token_run_env = "-e HF_TOKEN " if use_hf_auth else ""
+        cmd = (
+            f"{DOCKER} run --rm --network host --user 0:0 "
+            f"-v {shlex.quote(model_dir)}:/dst "
+            f"{token_run_env}"
+            f"curlimages/curl:8.10.1 "
+            f"sh -c {shlex.quote(curl_cmd)}"
+        )
+        display_cmd = cmd.replace(token_run_env, token_env) if token_run_env else cmd
+        print(f"$ {display_cmd}", flush=True)
+        subprocess.run(cmd, shell=True, check=True)
     return path
 
 
@@ -801,15 +834,17 @@ def cleanup_model(host_cfg: dict, model_slug: str, model_def: dict, quant: str) 
             f"sh -c {shlex.quote(f'rm -rf /hostfs{snap_dir}')}"
         )
         return
-    fn = qdef["filename"]
     model_dir = f"{host_cfg['models_root']}/{host_dir}"
-    path = f"{model_dir}/{fn}"
-    if not host_test(path):
+    paths = [f"{model_dir}/{fn}" for fn in gguf_parts(qdef["filename"])]
+    if not any(host_test(path) for path in paths):
         return
-    print(f"[cleanup] rm {path}")
+    print(f"[cleanup] rm {' '.join(paths)}")
+    targets = " ".join(f"/hostfs{path} /hostfs{path}.partial" for path in paths)
+    dirs = sorted({os.path.dirname(path) for path in paths} | {model_dir}, key=len, reverse=True)
+    rmdirs = " ".join(f"/hostfs{d}" for d in dirs)
     sh(
         f"{DOCKER} run --rm -v /:/hostfs alpine:3 "
-        f"sh -c {shlex.quote(f'rm -f /hostfs{path} /hostfs{path}.partial && rmdir /hostfs{model_dir} 2>/dev/null || true')}"
+        f"sh -c {shlex.quote(f'rm -f {targets} && (rmdir {rmdirs} 2>/dev/null || true)')}"
     )
 
 
@@ -1429,7 +1464,7 @@ def run_one(entry: dict, models: dict, image_override: str | None) -> list[Path]
     if "tp" in entry:
         tp = int(entry["tp"])
     elif host_slug in MULTI_GPU_HOSTS:
-        tp = min_tp_fit(host_slug, host_file_size(real_path))
+        tp = min_tp_fit(host_slug, host_model_size(real_path))
     else:
         tp = 1
     can_grow = "tp" not in entry and host_slug in MULTI_GPU_HOSTS and tp == 1
@@ -1467,6 +1502,9 @@ def run_one(entry: dict, models: dict, image_override: str | None) -> list[Path]
             f"--host 0.0.0.0 --port {port} --alias {shlex.quote(model_name)} "
             f"-c {ctx_size} -np {max_npl} -fa on -cb --no-webui"
             f"{' -sm none' if tp == 1 else ''}"
+            # Per-run extra flags, e.g. `--load-mode none` for 100 GB-class MoE
+            # models that do not fit through mmap on 128 GB unified memory.
+            f"{(' ' + shlex.join(shlex.split(str(unit['llama_args'])))) if unit.get('llama_args') else ''}"
         )
         docker_extra = apply_gpu_device(
             unit.get("docker_extra") or bcfg["docker_extra"], host_slug, tp

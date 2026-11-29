@@ -180,6 +180,24 @@ const ENGINE_LABEL: Record<string, string> = {
 // 模型侧边栏按 release 从新到旧排列。数组越靠前 = 越新；同系列内旗舰/大参数在前。
 // 未列出的型号排到最后（按名字字母序兜底）。
 const MODEL_RELEASE_ORDER = [
+  // 2026-11 新模型（每周测一档代表性 GGUF 量化）
+  "qwen3.8-27b",
+  "qwen3.8-flash-next",
+  "deepseek-v4-flash-0731",
+  "nemotron-3.5-super-vl-120b-a12b",
+  "nemotron-3.5-bolt-74b-a9b",
+  "nemotron-3.5-lightning-30b-a3b",
+  "nemotron-3.5-bolt-e4b",
+  "minicpm-v-4.7-35b-a3b",
+  "minicpm-v-4.7-1b",
+  "minicpm5-2b",
+  "ling-3.0-flash",
+  "ling-3.0-tiny",
+  "granite-4.2-30b",
+  "granite-4.2-8b",
+  "lfm2.5-24b-a2b",
+  "lfm3-1.7b",
+  "mimo-v2.6-distill-qwen-9b",
   // MiMo-V2.5（最新, 2026-04-27）
   "mimo-v2.5",
   // Qwen3.6

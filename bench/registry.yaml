@@ -19,6 +19,13 @@
 #
 #   - { host: dgx-spark-01, ..., image: "ghcr.io/ggml-org/llama.cpp:full-cuda-b5350" }
 #
+# Other per-run fields:
+#   npls: [1, 4, 16, 32]           one server, several concurrency points
+#   llama_args: "--load-mode none"  extra llama-server flags
+#   weekly_hosts: [<host>, ...]     Spark template expands only to these weekly hosts
+# Split GGUFs: set filename to the first part ("...-00001-of-0000N.gguf");
+# every part is downloaded, sized and cleaned up together.
+#
 # Global override at the CLI:
 #   python3 scripts/bench-batch.py --image=<full-ref> --filter=...
 
@@ -152,6 +159,145 @@ models:
         local_paths:
           rtx-4090-sh: /dc/inferstation-models/Qwen3.6-27B
           radeon-r9700-sh: /opt/inferstation/models/Qwen3.6-27B
+
+  # ---- 2026-11 new models (weekly: one representative GGUF quant each) ----
+  # Same quant as the Radeon Arena November batch; single-file and split GGUFs.
+  qwen3.8-27b:
+    name: Qwen3.8-27B
+    params_b: 27
+    host_dir: Qwen3.8-27B
+    hf_repo: unsloth/Qwen3.8-27B-GGUF
+    source_url: https://huggingface.co/unsloth/Qwen3.8-27B-GGUF
+    quants:
+      UD-Q4_K_M: { filename: "Qwen3.8-27B-UD-Q4_K_M.gguf" }
+  qwen3.8-flash-next:
+    name: Qwen3.8-Flash-Next
+    params_b: null
+    host_dir: Qwen3.8-Flash-Next
+    hf_repo: unsloth/Qwen3.8-Flash-Next-GGUF
+    source_url: https://huggingface.co/unsloth/Qwen3.8-Flash-Next-GGUF
+    quants:
+      UD-Q3_K_XL: { filename: "UD-Q3_K_XL/Qwen3.8-Flash-Next-UD-Q3_K_XL-00001-of-00004.gguf" }
+  granite-4.2-8b:
+    name: Granite-4.2-8B
+    params_b: 8
+    host_dir: granite-4.2-8b
+    hf_repo: ibm-granite/granite-4.2-8b-GGUF
+    source_url: https://huggingface.co/ibm-granite/granite-4.2-8b-GGUF
+    quants:
+      Q4_K_M: { filename: "granite-4.2-8b-Q4_K_M.gguf" }
+  granite-4.2-30b:
+    name: Granite-4.2-30B
+    params_b: 30
+    host_dir: granite-4.2-30b
+    hf_repo: ibm-granite/granite-4.2-30b-GGUF
+    source_url: https://huggingface.co/ibm-granite/granite-4.2-30b-GGUF
+    quants:
+      Q4_K_M: { filename: "granite-4.2-30b-Q4_K_M.gguf" }
+  lfm2.5-24b-a2b:
+    name: LFM2.5-24B-A2B
+    params_b: 24
+    host_dir: LFM2.5-24B-A2B
+    hf_repo: unsloth/LFM2.5-24B-A2B-GGUF
+    source_url: https://huggingface.co/unsloth/LFM2.5-24B-A2B-GGUF
+    quants:
+      UD-Q4_K_XL: { filename: "LFM2.5-24B-A2B-UD-Q4_K_XL.gguf" }
+  lfm3-1.7b:
+    name: LFM3-1.7B
+    params_b: 1.7
+    host_dir: LFM3-1.7B
+    hf_repo: LiquidAI/LFM3-1.7B-GGUF
+    source_url: https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF
+    quants:
+      Q4_K_M: { filename: "LFM3-1.7B-Q4_K_M.gguf" }
+  ling-3.0-tiny:
+    name: Ling-3.0-tiny
+    params_b: null
+    host_dir: Ling-3.0-tiny
+    hf_repo: inclusionAI/Ling-3.0-tiny-GGUF
+    source_url: https://huggingface.co/inclusionAI/Ling-3.0-tiny-GGUF
+    quants:
+      Q4_K_M: { filename: "Ling-3.0-tiny-Q4_K_M.gguf" }
+  ling-3.0-flash:
+    name: Ling-3.0-flash
+    params_b: null
+    host_dir: Ling-3.0-flash
+    hf_repo: bartowski/Ling-3.0-flash-GGUF
+    source_url: https://huggingface.co/bartowski/Ling-3.0-flash-GGUF
+    quants:
+      Q4_K_M: { filename: "Ling-3.0-flash-Q4_K_M/Ling-3.0-flash-Q4_K_M-00001-of-00002.gguf" }
+  mimo-v2.6-distill-qwen-9b:
+    name: MiMo-V2.6-Distill-Qwen-9B
+    params_b: 9
+    host_dir: MiMo-V2.6-Distill-Qwen-9B
+    hf_repo: bartowski/MiMo-V2.6-Distill-Qwen-9B-GGUF
+    source_url: https://huggingface.co/bartowski/MiMo-V2.6-Distill-Qwen-9B-GGUF
+    quants:
+      Q4_K_M: { filename: "MiMo-V2.6-Distill-Qwen-9B-Q4_K_M.gguf" }
+  nemotron-3.5-bolt-e4b:
+    name: Nemotron-3.5-Bolt-E4B
+    params_b: null
+    host_dir: NVIDIA-Nemotron-3.5-Bolt-E4B
+    hf_repo: unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF
+    source_url: https://huggingface.co/unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF
+    quants:
+      UD-Q4_K_XL: { filename: "NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf" }
+  nemotron-3.5-bolt-74b-a9b:
+    name: Nemotron-3.5-Bolt-74B-A9B
+    params_b: 74
+    host_dir: NVIDIA-Nemotron-3.5-Bolt-74B-A9B
+    hf_repo: unsloth/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-GGUF
+    source_url: https://huggingface.co/unsloth/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-GGUF
+    quants:
+      UD-Q4_K_XL: { filename: "UD-Q4_K_XL/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-UD-Q4_K_XL-00001-of-00003.gguf" }
+  nemotron-3.5-lightning-30b-a3b:
+    name: Nemotron-3.5-Lightning-30B-A3B
+    params_b: 30
+    host_dir: NVIDIA-Nemotron-3.5-Lightning-30B-A3B
+    hf_repo: ggml-org/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF
+    source_url: https://huggingface.co/ggml-org/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF
+    quants:
+      Q4_0: { filename: "NVIDIA-Nemotron-3.5-Lightning-30B-A3B-Q4_0.gguf" }
+  nemotron-3.5-super-vl-120b-a12b:
+    name: Nemotron-3.5-Super-VL-120B-A12B
+    params_b: 120
+    host_dir: NVIDIA-Nemotron-3.5-Super-VL-120B-A12B
+    hf_repo: unsloth/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-GGUF
+    source_url: https://huggingface.co/unsloth/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-GGUF
+    quants:
+      UD-Q4_K_XL: { filename: "UD-Q4_K_XL/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-UD-Q4_K_XL-00001-of-00003.gguf" }
+  minicpm-v-4.7-1b:
+    name: MiniCPM-V-4.7-1B
+    params_b: 1
+    host_dir: MiniCPM-V-4.7-1B
+    hf_repo: openbmb/MiniCPM-V-4.7-1B-gguf
+    source_url: https://huggingface.co/openbmb/MiniCPM-V-4.7-1B-gguf
+    quants:
+      Q4_K_M: { filename: "MiniCPM-V-4_7-1B-Q4_K_M.gguf" }
+  minicpm-v-4.7-35b-a3b:
+    name: MiniCPM-V-4.7-35B-A3B
+    params_b: 35
+    host_dir: MiniCPM-V-4.7-35B-A3B
+    hf_repo: openbmb/MiniCPM-V-4.7-35B-A3B-gguf
+    source_url: https://huggingface.co/openbmb/MiniCPM-V-4.7-35B-A3B-gguf
+    quants:
+      Q4_K_M: { filename: "MiniCPM-V-4_7-35B-A3B-Q4_K_M.gguf" }
+  minicpm5-2b:
+    name: MiniCPM5-2B
+    params_b: 2
+    host_dir: MiniCPM5-2B
+    hf_repo: openbmb/MiniCPM5-2B-GGUF
+    source_url: https://huggingface.co/openbmb/MiniCPM5-2B-GGUF
+    quants:
+      Q4_K_M: { filename: "MiniCPM5-2B-Q4_K_M.gguf" }
+  deepseek-v4-flash-0731:
+    name: DeepSeek-V4-Flash-0731
+    params_b: null
+    host_dir: DeepSeek-V4-Flash-0731
+    hf_repo: unsloth/DeepSeek-V4-Flash-0731-GGUF
+    source_url: https://huggingface.co/unsloth/DeepSeek-V4-Flash-0731-GGUF
+    quants:
+      UD-Q2_K_XL: { filename: "UD-Q2_K_XL/DeepSeek-V4-Flash-0731-UD-Q2_K_XL-00001-of-00003.gguf" }
 
 # `runs` is the queue.
 # Spark entries are the canonical recipe template. scripts/bench-batch.py expands
@@ -802,3 +948,41 @@ runs:
   - { host: dgx-spark-01, model: qwen3.6-27b, quant: BF16, backend: vllm, npl: 4, weekly_overrides: { ryzen-ai-max-395-03: { gpu_memory_utilization: 0.80, vllm_args: "--attention-backend ROCM_ATTN" }, rtx-4090-sh: { tp: 2 }, radeon-r9700-sh: { tp: 4, docker_extra: "--device=/dev/kfd --device=/dev/dri --group-add video --security-opt seccomp=unconfined --shm-size 16g --ipc=host -e NCCL_PROTO=Simple -e NCCL_P2P_DISABLE=1 -e TRITON_CACHE_DIR=/models/.triton-cache -v /opt/inferstation/models:/models" } } }
   - { host: dgx-spark-01, model: qwen3.6-27b, quant: BF16, backend: vllm, npl: 16, weekly_overrides: { ryzen-ai-max-395-03: { gpu_memory_utilization: 0.80, vllm_args: "--attention-backend ROCM_ATTN" }, rtx-4090-sh: { tp: 2 }, radeon-r9700-sh: { tp: 4, docker_extra: "--device=/dev/kfd --device=/dev/dri --group-add video --security-opt seccomp=unconfined --shm-size 16g --ipc=host -e NCCL_PROTO=Simple -e NCCL_P2P_DISABLE=1 -e TRITON_CACHE_DIR=/models/.triton-cache -v /opt/inferstation/models:/models" } } }
   - { host: dgx-spark-01, model: qwen3.6-27b, quant: BF16, backend: vllm, npl: 32, weekly_overrides: { ryzen-ai-max-395-03: { gpu_memory_utilization: 0.80, vllm_args: "--attention-backend ROCM_ATTN" }, rtx-4090-sh: { tp: 2 }, radeon-r9700-sh: { tp: 4, docker_extra: "--device=/dev/kfd --device=/dev/dri --group-add video --security-opt seccomp=unconfined --shm-size 16g --ipc=host -e NCCL_PROTO=Simple -e NCCL_P2P_DISABLE=1 -e TRITON_CACHE_DIR=/models/.triton-cache -v /opt/inferstation/models:/models" } } }
+
+  # ---- 2026-11 new models: one server per (model, quant, backend), bs 1/4/16/32 ----
+  # Spark is the template; weekly expands to Halo, 4090 and R9700. `weekly_hosts`
+  # keeps the 60-110 GB MoE models on the 128 GB unified-memory boxes.
+  - { host: dgx-spark-01, model: qwen3.8-27b, quant: UD-Q4_K_M, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: qwen3.8-27b, quant: UD-Q4_K_M, backend: vulkan, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: qwen3.8-flash-next, quant: UD-Q3_K_XL, npls: [1, 4, 16, 32], weekly_hosts: [ryzen-ai-max-395-03], llama_args: "--load-mode none" }
+  - { host: dgx-spark-01, model: qwen3.8-flash-next, quant: UD-Q3_K_XL, backend: vulkan, npls: [1, 4, 16, 32], weekly_hosts: [ryzen-ai-max-395-03], llama_args: "--load-mode none" }
+  - { host: dgx-spark-01, model: granite-4.2-8b, quant: Q4_K_M, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: granite-4.2-8b, quant: Q4_K_M, backend: vulkan, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: granite-4.2-30b, quant: Q4_K_M, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: granite-4.2-30b, quant: Q4_K_M, backend: vulkan, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: lfm2.5-24b-a2b, quant: UD-Q4_K_XL, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: lfm2.5-24b-a2b, quant: UD-Q4_K_XL, backend: vulkan, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: lfm3-1.7b, quant: Q4_K_M, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: lfm3-1.7b, quant: Q4_K_M, backend: vulkan, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: ling-3.0-tiny, quant: Q4_K_M, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: ling-3.0-tiny, quant: Q4_K_M, backend: vulkan, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: ling-3.0-flash, quant: Q4_K_M, npls: [1, 4, 16, 32], weekly_hosts: [ryzen-ai-max-395-03], llama_args: "--load-mode none" }
+  - { host: dgx-spark-01, model: ling-3.0-flash, quant: Q4_K_M, backend: vulkan, npls: [1, 4, 16, 32], weekly_hosts: [ryzen-ai-max-395-03], llama_args: "--load-mode none" }
+  - { host: dgx-spark-01, model: mimo-v2.6-distill-qwen-9b, quant: Q4_K_M, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: mimo-v2.6-distill-qwen-9b, quant: Q4_K_M, backend: vulkan, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: nemotron-3.5-bolt-e4b, quant: UD-Q4_K_XL, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: nemotron-3.5-bolt-e4b, quant: UD-Q4_K_XL, backend: vulkan, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: nemotron-3.5-bolt-74b-a9b, quant: UD-Q4_K_XL, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: nemotron-3.5-bolt-74b-a9b, quant: UD-Q4_K_XL, backend: vulkan, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: nemotron-3.5-lightning-30b-a3b, quant: Q4_0, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: nemotron-3.5-lightning-30b-a3b, quant: Q4_0, backend: vulkan, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: nemotron-3.5-super-vl-120b-a12b, quant: UD-Q4_K_XL, npls: [1, 4, 16, 32], weekly_hosts: [ryzen-ai-max-395-03], llama_args: "--load-mode none" }
+  - { host: dgx-spark-01, model: nemotron-3.5-super-vl-120b-a12b, quant: UD-Q4_K_XL, backend: vulkan, npls: [1, 4, 16, 32], weekly_hosts: [ryzen-ai-max-395-03], llama_args: "--load-mode none" }
+  - { host: dgx-spark-01, model: minicpm-v-4.7-1b, quant: Q4_K_M, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: minicpm-v-4.7-1b, quant: Q4_K_M, backend: vulkan, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: minicpm-v-4.7-35b-a3b, quant: Q4_K_M, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: minicpm-v-4.7-35b-a3b, quant: Q4_K_M, backend: vulkan, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: minicpm5-2b, quant: Q4_K_M, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: minicpm5-2b, quant: Q4_K_M, backend: vulkan, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: deepseek-v4-flash-0731, quant: UD-Q2_K_XL, npls: [1, 4, 16, 32], weekly_hosts: [ryzen-ai-max-395-03], llama_args: "--load-mode none" }
+  - { host: dgx-spark-01, model: deepseek-v4-flash-0731, quant: UD-Q2_K_XL, backend: vulkan, npls: [1, 4, 16, 32], weekly_hosts: [ryzen-ai-max-395-03], llama_args: "--load-mode none" }
