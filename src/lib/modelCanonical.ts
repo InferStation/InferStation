@@ -1,4 +1,4 @@
-import { MODEL_RELEASE_ORDER } from "./modelOrder";
+import { MODEL_RELEASE_ORDER, REGISTRY_NAMED_MODELS } from "./modelOrder";
 
 export function canonicalModelSlug(slug: string): string {
   let out = (slug || "").toLowerCase();
@@ -32,6 +32,7 @@ export function canonicalModelSlug(slug: string): string {
 
 export function canonicalModelName(name: string, slug: string): string {
   const canonical = canonicalModelSlug(slug);
+  if (name && REGISTRY_NAMED_MODELS.includes(canonical)) return name;
   const known = MODEL_RELEASE_ORDER.find((s) => s === canonical);
   if (known) {
     // Keep display names stable for the common benchmark families.

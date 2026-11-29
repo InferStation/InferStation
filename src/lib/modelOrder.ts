@@ -1,4 +1,6 @@
-export const MODEL_RELEASE_ORDER = [
+// 2026-11 models added to the weekly bench. Their display names come from
+// bench/registry.yaml (`name`) unchanged; see canonicalModelName.
+export const REGISTRY_NAMED_MODELS = [
   "qwen3.8-27b",
   "qwen3.8-flash-next",
   "deepseek-v4-flash-0731",
@@ -16,6 +18,10 @@ export const MODEL_RELEASE_ORDER = [
   "lfm2.5-24b-a2b",
   "lfm3-1.7b",
   "mimo-v2.6-distill-qwen-9b",
+];
+
+export const MODEL_RELEASE_ORDER = [
+  ...REGISTRY_NAMED_MODELS,
   "mimo-v2.5",
   "qwen3.6-27b",
   "qwen3.6-35b-a3b",
