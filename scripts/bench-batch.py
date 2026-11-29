@@ -257,7 +257,9 @@ WEEKLY_DOCKER_EXTRA = {
         "--device nvidia.com/gpu=all "
         "-e VK_DRIVER_FILES=/etc/vulkan/icd.d/nvidia_icd.json"
     ),
-    ("rtx-4090-sh", "vllm"): "--gpus all --shm-size 16g --ipc=host",
+    # Upstream vllm-openai images declare NVIDIA_REQUIRE_CUDA=cuda>=13.2; the 4090
+    # driver (590.48, CUDA 13.1) runs their cu130 torch fine, so skip the label check.
+    ("rtx-4090-sh", "vllm"): "--gpus all --shm-size 16g --ipc=host -e NVIDIA_DISABLE_REQUIRE=1",
 }
 REPRESENTATIVE_MODELS = {
     "minicpm5-2.6b",
