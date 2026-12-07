@@ -299,6 +299,20 @@ models:
     quants:
       UD-Q2_K_XL: { filename: "UD-Q2_K_XL/DeepSeek-V4-Flash-0731-UD-Q2_K_XL-00001-of-00003.gguf" }
 
+  # ---- 2026-12 Qwen4-35B-A3B (llama.cpp needs 59b7165+, i.e. nightly-20261204 or newer) ----
+  # GGUF from unsloth; FP8 is Qwen's own block-FP8 release, NVFP4 the RadixArk build.
+  qwen4-35b-a3b:
+    name: Qwen4-35B-A3B
+    params_b: 35
+    host_dir: Qwen4-35B-A3B
+    hf_repo: unsloth/Qwen4-35B-A3B-GGUF
+    source_url: https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF
+    quants:
+      UD-Q4_K_M: { filename: "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf" }
+      Q8_0: { filename: "Q8_0/Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf" }
+      FP8: { format: hf-snapshot, hf_repo: Qwen/Qwen4-35B-A3B-FP8 }
+      NVFP4: { format: hf-snapshot, hf_repo: RadixArk/Qwen4-35B-A3B-NVFP4 }
+
 # `runs` is the queue.
 # Spark entries are the canonical recipe template. scripts/bench-batch.py expands
 # them at runtime to the approved weekly hosts (Halo, Spark, 4090, R9700) with
@@ -986,3 +1000,16 @@ runs:
   - { host: dgx-spark-01, model: minicpm5-2b, quant: Q4_K_M, backend: vulkan, npls: [1, 4, 16, 32] }
   - { host: dgx-spark-01, model: deepseek-v4-flash-0731, quant: UD-Q2_K_XL, npls: [1, 4, 16, 32], weekly_hosts: [ryzen-ai-max-395-03], llama_args: "--load-mode none" }
   - { host: dgx-spark-01, model: deepseek-v4-flash-0731, quant: UD-Q2_K_XL, backend: vulkan, npls: [1, 4, 16, 32], weekly_hosts: [ryzen-ai-max-395-03], llama_args: "--load-mode none" }
+
+  # ---- 2026-12 Qwen4-35B-A3B ----
+  # llama.cpp UD-Q4_K_M expands to every weekly host; Q8_0 (~37 GB) only to the
+  # 128 GB unified-memory boxes. vLLM uses the official Qwen4 image (the weekly
+  # vllm-cuda-spark build predates Qwen4) and runs on Spark only. Spark CUDA llama.cpp
+  # pins the InferStation nightly-20261204 build (llama.cpp 1579b0254): the host default
+  # ghcr.io/ggml-org/llama.cpp:full-cuda is a cached July image without Qwen4.
+  - { host: dgx-spark-01, model: qwen4-35b-a3b, quant: UD-Q4_K_M, npls: [1, 4, 16, 32], image: "ghcr.io/inferstation/llama-cuda-spark:nightly-20261204@sha256:1f6614fdf5ef40638b23cff4087afcbbd052e561c3050d26dbf665dfae60abc5" }
+  - { host: dgx-spark-01, model: qwen4-35b-a3b, quant: UD-Q4_K_M, backend: vulkan, npls: [1, 4, 16, 32] }
+  - { host: dgx-spark-01, model: qwen4-35b-a3b, quant: Q8_0, npls: [1, 4, 16, 32], weekly_hosts: [ryzen-ai-max-395-03], image: "ghcr.io/inferstation/llama-cuda-spark:nightly-20261204@sha256:1f6614fdf5ef40638b23cff4087afcbbd052e561c3050d26dbf665dfae60abc5" }
+  - { host: dgx-spark-01, model: qwen4-35b-a3b, quant: Q8_0, backend: vulkan, npls: [1, 4, 16, 32], weekly_hosts: [ryzen-ai-max-395-03] }
+  - { host: dgx-spark-01, model: qwen4-35b-a3b, quant: FP8, backend: vllm, npls: [1, 4, 16, 32], weekly_hosts: [], gpu_memory_utilization: 0.7, image: "vllm/vllm-openai@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286" }
+  - { host: dgx-spark-01, model: qwen4-35b-a3b, quant: NVFP4, backend: vllm, npls: [1, 4, 16, 32], weekly_hosts: [], gpu_memory_utilization: 0.7, image: "vllm/vllm-openai@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286" }

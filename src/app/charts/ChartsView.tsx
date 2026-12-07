@@ -180,6 +180,8 @@ const ENGINE_LABEL: Record<string, string> = {
 // 模型侧边栏按 release 从新到旧排列。数组越靠前 = 越新；同系列内旗舰/大参数在前。
 // 未列出的型号排到最后（按名字字母序兜底）。
 const MODEL_RELEASE_ORDER = [
+  // 2026-12
+  "qwen4-35b-a3b",
   // 2026-11 新模型（每周测一档代表性 GGUF 量化）
   "lfm3-1.7b",
   "nemotron-3.5-super-vl-120b-a12b",

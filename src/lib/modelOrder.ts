@@ -1,6 +1,7 @@
 // 2026-11 models added to the weekly bench. Their display names come from
 // bench/registry.yaml (`name`) unchanged; see canonicalModelName.
 export const REGISTRY_NAMED_MODELS = [
+  "qwen4-35b-a3b",
   "lfm3-1.7b",
   "nemotron-3.5-super-vl-120b-a12b",
   "lfm2.5-24b-a2b",

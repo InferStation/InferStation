@@ -139,6 +139,7 @@ interface ModelGroup {
 // Sidebar order: base-model release date, newest first. Same-day releases keep
 // the larger/flagship models first.
 const MODEL_RELEASE_ORDER = [
+  "qwen4-35b-a3b",
   "lfm3-1.7b",
   "nemotron-3.5-super-vl-120b-a12b",
   "lfm2.5-24b-a2b",
