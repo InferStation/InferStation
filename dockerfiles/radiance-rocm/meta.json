@@ -1,0 +1,14 @@
+{
+  "name": "radiance-rocm",
+  "kind": "mirror",
+  "backend": "radiance",
+  "platform": "linux/amd64",
+  "gpu_arch": "gfx1201;gfx12-generic;gfx11-generic;gfx1151",
+  "registry": "ghcr.io/inferstation/radiance-rocm",
+  "tag": "2.8.0",
+  "source_image": "docker.io/stilldeadcode/radiance:2.8.0",
+  "mirror_host": "halo5",
+  "expected_size_mb": 6000,
+  "description": "Upstream Radiance release image (docker.io/stilldeadcode/radiance, Apache-2.0), unmodified. One image covers Strix Halo (gfx1151), RDNA4 (gfx1201) and RDNA3 (gfx11-generic). daily.sh mirrors the newest upstream release tag via mirror_release_pkg under the same version tag (+ :latest) and does nothing when that version is already mirrored; meta.json's tag/source_image are only the fallback for a bare `build.sh <profile>`.",
+  "model_tools": false
+}

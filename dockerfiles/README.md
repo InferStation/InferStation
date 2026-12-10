@@ -141,6 +141,32 @@ The benchmark workflow is separate:
 [`../.github/workflows/bench-batch.yml`](../.github/workflows/bench-batch.yml).
 Building an image does not prove that it works on the target GPU.
 
+### Upstream Release Mirrors (Radiance, Strata)
+
+`radiance-rocm` and `strata-rocm-{halo,r9700,w7900}` are unmodified copies of
+upstream release images. `daily.sh` (`mirror_release_pkg`) asks the upstream
+registry for its newest version tag and mirrors it under that version number
+plus `latest`:
+
+| Profile | Upstream | Track |
+| --- | --- | --- |
+| `radiance-rocm` | `docker.io/stilldeadcode/radiance:<X.Y.Z>` (one image for gfx1151, gfx1201, gfx11xx) | `halo` |
+| `strata-rocm-halo` | `ghcr.io/niko1221/strata:<X.Y.Z>-rocm-gfx1151` | `halo` |
+| `strata-rocm-r9700` | `ghcr.io/niko1221/strata:<X.Y.Z>-rocm-gfx120x` | `r9700` |
+| `strata-rocm-w7900` | `ghcr.io/niko1221/strata:<X.Y.Z>-rocm-gfx110x` | `r9700` |
+
+When `ghcr.io/inferstation/<profile>:<X.Y.Z>` already exists there is no new
+release: nothing is pulled, pushed or retagged. These profiles never get
+`nightly-*` tags, so the workflow's dated-tag verification does not list them.
+`FORCE_BUILD=1` mirrors again regardless. The weekly benchmark measures these
+engines once per release: it skips a unit while the digest behind `latest` is
+the one already recorded in a successful result (see `RELEASE_BACKENDS` in
+`scripts/bench-batch.py`; `BENCH_FORCE_RELEASE_RERUN=1` overrides).
+
+A package pushed to GHCR for the first time is private. Make the four packages
+public once after their first mirror, otherwise bench hosts without a GHCR
+login cannot pull them.
+
 ### Radeon Base Recovery
 
 If `build-radeon-base` fails during `package HF + ModelScope tools`, inspect the

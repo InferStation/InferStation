@@ -263,7 +263,7 @@ function buildPerfTable(runs: RunSummary[]): { rows: PerfRow[]; devices: string[
     seen.add(dev);
     const row =
       map.get(r.model.slug) ?? { model: r.model.name, slug: r.model.slug, cells: {} };
-    const fw = /vllm/i.test(r.engine.name) ? "vLLM" : "llama.cpp";
+    const fw = /vllm/i.test(r.engine.name) ? "vLLM" : /llama/i.test(r.engine.name) ? "llama.cpp" : r.engine.name;
     const cur = row.cells[dev];
     if (!cur || total > cur.tps) {
       row.cells[dev] = { tps: total, engine: fw, quant: r.model.quantization };

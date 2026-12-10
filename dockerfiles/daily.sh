@@ -17,6 +17,11 @@
 #   Vulkan mirror profiles have no upstream "release"; they always mirror the
 #   rolling ggml-org `full-vulkan` tag as nightly-<date> (+ :latest).
 #
+#   Radiance and Strata are upstream RELEASE mirrors (mirror_release_pkg): the
+#   newest upstream version tag is copied under the same version (+ :latest).
+#   When that version is already mirrored nothing is pulled or pushed, and they
+#   never get nightly-* tags.
+#
 # <release>-<arch> tags are permanent (prune.sh only touches nightly-* tags), so
 # every release stays pullable forever; nightly-* keeps a 7-day rolling window.
 #
@@ -357,6 +362,56 @@ mirror_pkg() {
   fi
 }
 
+# newest release tag of an upstream image repository, by version order.
+#   $1 = <registry-host>/<repo> (docker.io or ghcr.io, public)
+#   $2 = extended regex a release tag must match in full
+# Anonymous registry API; prints nothing when the listing fails.
+latest_image_release() {
+  local image="$1" pattern="$2" host repo token url
+  host="${image%%/*}"; repo="${image#*/}"
+  case "$host" in
+    docker.io)
+      token=$(curl -fsS -m 60 --retry 3 "https://auth.docker.io/token?service=registry.docker.io&scope=repository:${repo}:pull" | jq -r '.token // empty')
+      url="https://registry-1.docker.io/v2/${repo}/tags/list?n=1000" ;;
+    ghcr.io)
+      token=$(curl -fsS -m 60 --retry 3 "https://ghcr.io/token?scope=repository:${repo}:pull" | jq -r '.token // empty')
+      url="https://ghcr.io/v2/${repo}/tags/list?n=1000" ;;
+    *) echo "latest_image_release: unsupported registry ${host}" >&2; return 1 ;;
+  esac
+  [[ -n "$token" ]] || return 1
+  curl -fsS -m 60 --retry 3 -H "Authorization: Bearer ${token}" "$url" \
+    | jq -r '.tags[]?' | grep -E "^(${pattern})\$" | sort -V | tail -1
+}
+
+# release-mirror profile (Radiance, Strata): copy the newest upstream RELEASE
+# image under its version number (+ :latest). If that version is already in our
+# registry there is no new release: nothing is pulled, pushed or retagged, and
+# the weekly benchmark (which keys on the image digest) has nothing new to run.
+#   $1 = profile, $2 = upstream <registry>/<repo>, $3 = tag suffix after the
+#   version (e.g. "-rocm-gfx1151"; empty for plain X.Y.Z tags)
+mirror_release_pkg() {
+  local profile="$1" src_repo="$2" suffix="${3:-}"
+  local registry; registry=$(jq -r '.registry' "${SCRIPT_DIR}/${profile}/meta.json")
+  local src_tag; src_tag=$(latest_image_release "$src_repo" "[0-9]+\\.[0-9]+\\.[0-9]+${suffix}" || true)
+  if [[ -z "$src_tag" ]]; then
+    echo ">>> ${profile}: could not list release tags of ${src_repo}"
+    return 1
+  fi
+  local version="${src_tag%"$suffix"}"
+  if [[ "${FORCE_BUILD:-0}" != "1" ]] && docker manifest inspect "${registry}:${version}" >/dev/null 2>&1; then
+    echo ">>> ${profile}: upstream release ${version} already mirrored; no new release, nothing to do"
+    return
+  fi
+  local args=(--repo="${src_repo}:${src_tag}" --tag="$version")
+  if [[ "$MANUAL" == "1" ]]; then
+    echo ">>> ${profile}: MANUAL — mirror upstream release ${src_tag} as ${version} (no latest)"
+    args+=(--no-latest)
+  else
+    echo ">>> ${profile}: new upstream release ${src_tag} -> mirror as ${version} (+latest)"
+  fi
+  "${SCRIPT_DIR}/build.sh" "$profile" "${args[@]}"
+}
+
 # build_pkg_gfx11: SECOND halo vLLM line that tracks AMD's ROCm/vllm `gfx11`
 # branch (gfx1151-tuned kernels) instead of upstream main. Same wheel-first
 # vllm_build flow, but ref="gfx11" (a branch on ROCm/vllm, set via the profile's
@@ -520,6 +575,9 @@ case "$TRACK" in
     run_one vllm-rocm-halo-main   build_pkg       vllm-rocm-halo-main vllm gfx1151 &
     run_one vllm-rocm-halo        build_pkg_gfx11 &
     run_one llama-vulkan-halo     mirror_pkg      llama-vulkan-halo &
+    # One Radiance image serves gfx1151, gfx1201 and gfx11xx, so it is mirrored once, here.
+    run_one radiance-rocm         mirror_release_pkg radiance-rocm    docker.io/stilldeadcode/radiance &
+    run_one strata-rocm-halo      mirror_release_pkg strata-rocm-halo ghcr.io/niko1221/strata -rocm-gfx1151 &
     wait
     ;;
   halo-vllm)
@@ -540,6 +598,8 @@ case "$TRACK" in
     run_one llama-rocm-w7900      build_pkg          llama-rocm-w7900   llama gfx1100 &
     run_one vllm-rocm-r9700-main  build_r9700_vllm &
     run_one llama-vulkan-r9700    mirror_pkg         llama-vulkan-r9700 &
+    run_one strata-rocm-r9700     mirror_release_pkg strata-rocm-r9700 ghcr.io/niko1221/strata -rocm-gfx120x &
+    run_one strata-rocm-w7900     mirror_release_pkg strata-rocm-w7900 ghcr.io/niko1221/strata -rocm-gfx110x &
     wait
     ;;
   *)

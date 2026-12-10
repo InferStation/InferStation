@@ -1,0 +1,14 @@
+{
+  "name": "strata-rocm-halo",
+  "kind": "mirror",
+  "backend": "strata",
+  "platform": "linux/amd64",
+  "gpu_arch": "gfx1151",
+  "registry": "ghcr.io/inferstation/strata-rocm-halo",
+  "tag": "0.2.29",
+  "source_image": "ghcr.io/niko1221/strata:0.2.29-rocm-gfx1151",
+  "mirror_host": "halo5",
+  "expected_size_mb": 6000,
+  "description": "Upstream Strata release image for gfx1151 (ghcr.io/niko1221/strata, github.com/Niko1221/Strata), unmodified. daily.sh mirrors the newest upstream release tag via mirror_release_pkg under the same version tag (+ :latest) and does nothing when that version is already mirrored; meta.json's tag/source_image are only the fallback for a bare `build.sh <profile>`.",
+  "model_tools": false
+}

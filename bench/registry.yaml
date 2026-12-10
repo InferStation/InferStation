@@ -312,6 +312,10 @@ models:
       Q8_0: { filename: "Q8_0/Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf" }
       FP8: { format: hf-snapshot, hf_repo: Qwen/Qwen4-35B-A3B-FP8 }
       NVFP4: { format: hf-snapshot, hf_repo: RadixArk/Qwen4-35B-A3B-NVFP4 }
+      # Engine-specific builds for the upstream release images (backends radiance / strata).
+      # IQ4R-V4 is Radiance's own container from its author; UD-Q4_K_XL is the size Strata recommends.
+      IQ4R-V4: { filename: "qwen4-35b-a3b-iq4r-v4-df2.rad", hf_repo: StillDeadcode/qwen4-35b-a3b-iqr-v4 }
+      UD-Q4_K_XL: { filename: "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf", strata: { family: qwen4-35b-a3b, model: UD-Q4_K_XL } }
 
 # `runs` is the queue.
 # Spark entries are the canonical recipe template. scripts/bench-batch.py expands
@@ -1013,3 +1017,14 @@ runs:
   - { host: dgx-spark-01, model: qwen4-35b-a3b, quant: Q8_0, backend: vulkan, npls: [1, 4, 16, 32], weekly_hosts: [ryzen-ai-max-395-03] }
   - { host: dgx-spark-01, model: qwen4-35b-a3b, quant: FP8, backend: vllm, npls: [1, 4, 16, 32], weekly_hosts: [], gpu_memory_utilization: 0.7, image: "vllm/vllm-openai@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286" }
   - { host: dgx-spark-01, model: qwen4-35b-a3b, quant: NVFP4, backend: vllm, npls: [1, 4, 16, 32], weekly_hosts: [], gpu_memory_utilization: 0.7, image: "vllm/vllm-openai@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286" }
+
+  # ---- Radiance / Strata (upstream release images, speculative decoding off) ----
+  # Measured once per upstream release: a unit is skipped while the mirrored image is unchanged.
+  # Strix Halo needs RADIANCE_HC_WRITE_READ=0 (Radiance 2.7.0 / 2.8.0 do not load without it there).
+  # Strata runs with DRAFTING=off (no MTP / DFlash2 drafter); 0.2.29 still starts its engine with
+  # `--spec 2` ("suffix drafts") and documents no switch for that, so its repeated-sentence
+  # prompt numbers include those drafts.
+  - { host: ryzen-ai-max-395-03, model: qwen4-35b-a3b, quant: IQ4R-V4, backend: radiance, npls: [1, 4, 16, 32], env: { RADIANCE_HC_WRITE_READ: "0" } }
+  - { host: ryzen-ai-max-395-03, model: qwen4-35b-a3b, quant: UD-Q4_K_XL, backend: strata, npls: [1, 4, 16, 32] }
+  - { host: radeon-r9700-sh, model: qwen4-35b-a3b, quant: IQ4R-V4, backend: radiance, npls: [1, 4, 16, 32], tp: 1 }
+  - { host: radeon-r9700-sh, model: qwen4-35b-a3b, quant: UD-Q4_K_XL, backend: strata, npls: [1, 4, 16, 32], tp: 1 }

@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import datetime
+import http.client
 import json
 import os
 import re
@@ -128,7 +129,43 @@ BACKENDS = {
         ),
         "file_suffix": "vllm-rocm",
     },
+    # Upstream release images mirrored unmodified by dockerfiles/daily.sh
+    # (mirror_release_pkg). See RELEASE_BACKENDS below for how they are skipped
+    # when upstream has not published a new release.
+    "radiance": {
+        "engine_slug": "radiance",
+        "engine_backend": "ROCm/HIP",
+        "build_flags": "",
+        "docker_extra": (
+            "--device=/dev/kfd --device=/dev/dri "
+            "--group-add video --security-opt seccomp=unconfined "
+            "--init --ulimit memlock=-1:-1"
+        ),
+        "file_suffix": "radiance",
+    },
+    "strata": {
+        "engine_slug": "strata",
+        "engine_backend": "ROCm/HIP",
+        "build_flags": "",
+        "docker_extra": (
+            "--device=/dev/kfd --device=/dev/dri "
+            "--group-add video --security-opt seccomp=unconfined "
+            "--ulimit memlock=-1:-1 --shm-size 2g"
+        ),
+        "file_suffix": "strata",
+    },
 }
+
+# Engines benchmarked per upstream RELEASE rather than per week: a unit is
+# skipped when a successful record already exists for the image digest that
+# `:latest` currently points at (no new release -> nothing to pull or run).
+# BENCH_FORCE_RELEASE_RERUN=1 runs them regardless.
+RELEASE_BACKENDS = {"radiance", "strata"}
+RELEASE_ENGINE_NAMES = {"radiance": "Radiance", "strata": "Strata"}
+# Radiance builds its kernels at first load and Strata tunes itself, so both
+# need far longer than llama-server before the first token.
+RELEASE_READY_TIMEOUT_S = int(os.environ.get("BENCH_RELEASE_READY_TIMEOUT", "7200"))
+STRATA_API_KEY = "inferstation-bench"
 
 # hf-mirror.com is faster on most CN networks, but newer huggingface_hub
 # (>=1.x) rejects its HEAD responses with FileMetadataError because the
@@ -183,6 +220,8 @@ HOSTS = {
             "rocm":      f"{GHCR_REGISTRY}/llama-rocm-halo:latest",
             "vulkan":    f"{GHCR_REGISTRY}/llama-vulkan-halo:latest",
             "vllm-rocm": f"{GHCR_REGISTRY}/vllm-rocm-halo:latest",
+            "radiance":  f"{GHCR_REGISTRY}/radiance-rocm:latest",
+            "strata":    f"{GHCR_REGISTRY}/strata-rocm-halo:latest",
         },
     },
     "rtx-4090-sh": {
@@ -211,6 +250,8 @@ HOSTS = {
             "rocm": f"{GHCR_REGISTRY}/llama-rocm-r9700:latest",
             "vulkan": f"{GHCR_REGISTRY}/llama-vulkan-r9700:latest",
             "vllm-rocm": f"{GHCR_REGISTRY}/vllm-rocm-r9700-main:latest",
+            "radiance": f"{GHCR_REGISTRY}/radiance-rocm:latest",
+            "strata": f"{GHCR_REGISTRY}/strata-rocm-r9700:latest",
         },
     },
     "radeon-w7900d": {
@@ -583,6 +624,15 @@ def ensure_image(image_ref: str, *, backend: str) -> str:
             label=f"docker pull {image_ref}",
         )
 
+    if backend in RELEASE_BACKENDS:
+        # Upstream release images carry their version as an OCI label.
+        label = sh(
+            f"{DOCKER} image inspect --format "
+            f"'{{{{index .Config.Labels \"org.opencontainers.image.version\"}}}}' {shlex.quote(image_ref)}",
+            capture=True,
+        ).strip()
+        return label if label and label != "<no value>" else "unknown"
+
     if backend in ("vllm", "vllm-rocm"):
         ver = sh(
             f"{DOCKER} run --rm --entrypoint python3 {image_ref} "
@@ -911,6 +961,14 @@ def accelerator_suffix(host_cfg: dict) -> str:
 def public_engine(backend: str, bcfg: dict, host_cfg: dict) -> dict:
     accel = accelerator_suffix(host_cfg)
     host_slug = host_cfg.get("slug", "")
+    if backend in RELEASE_BACKENDS:
+        return {
+            "slug": bcfg["engine_slug"],
+            "name": RELEASE_ENGINE_NAMES[backend],
+            "backend": bcfg["engine_backend"],
+            "build_flags": f"upstream release image{accel}",
+            "file_suffix": bcfg["file_suffix"],
+        }
     if backend == "rocm":
         return {
             "slug": "llamacpp-hip",
@@ -1002,22 +1060,37 @@ def has_successful_record(expected_path: Path, mode: str) -> bool:
     raise SystemExit(f"invalid resume mode: {mode}")
 
 
-def json_request(url: str, *, timeout: float = 30.0) -> tuple[int, str]:
-    req = urllib.request.Request(url, headers={"User-Agent": "inferstation-bench/1"})
+def auth_headers(api_key: str = "") -> dict:
+    headers = {"User-Agent": "inferstation-bench/1"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    return headers
+
+
+def json_request(url: str, *, timeout: float = 30.0, api_key: str = "") -> tuple[int, str]:
+    req = urllib.request.Request(url, headers=auth_headers(api_key))
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return int(resp.status), resp.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         return int(e.code), e.read().decode("utf-8", "replace")
-    except urllib.error.URLError as e:
+    except (OSError, http.client.HTTPException) as e:
+        # URLError, plus resets/short reads while the server is still coming up.
         return 0, str(e)
 
 
-def wait_health(base_url: str, container_name: str, *, timeout_s: int = 1800) -> None:
+def wait_health(
+    base_url: str,
+    container_name: str,
+    *,
+    timeout_s: int = 1800,
+    path: str = "/health",
+    api_key: str = "",
+) -> None:
     deadline = time.monotonic() + timeout_s
     last = ""
     while time.monotonic() < deadline:
-        status, body = json_request(f"{base_url}/health", timeout=5)
+        status, body = json_request(f"{base_url}{path}", timeout=5, api_key=api_key)
         if 200 <= status < 300:
             return
         last = f"HTTP {status}: {body[:200]}"
@@ -1068,10 +1141,21 @@ def make_prompt(seq: int, approx_tokens: int) -> str:
     return (sentence * reps).strip()
 
 
-def stream_completion(base_url: str, model: str, prompt: str, output_len: int, *, timeout_s: int) -> dict:
+def stream_completion(
+    base_url: str,
+    model: str,
+    prompt: str,
+    output_len: int,
+    *,
+    timeout_s: int,
+    api: str = "completions",
+    api_key: str = "",
+) -> dict:
+    """One streamed request. `api="chat"` is for servers without /v1/completions (Strata)."""
+    chat = api == "chat"
     payload = {
         "model": model,
-        "prompt": prompt,
+        **({"messages": [{"role": "user", "content": prompt}]} if chat else {"prompt": prompt}),
         "max_tokens": output_len,
         "temperature": 0,
         "stream": True,
@@ -1082,9 +1166,9 @@ def stream_completion(base_url: str, model: str, prompt: str, output_len: int, *
     def run_once(body: dict) -> dict:
         data = json.dumps(body).encode("utf-8")
         req = urllib.request.Request(
-            f"{base_url}/v1/completions",
+            f"{base_url}/v1/chat/completions" if chat else f"{base_url}/v1/completions",
             data=data,
-            headers={"Content-Type": "application/json", "User-Agent": "inferstation-bench/1"},
+            headers={"Content-Type": "application/json", **auth_headers(api_key)},
             method="POST",
         )
         submit_t = time.perf_counter()
@@ -1109,12 +1193,17 @@ def stream_completion(base_url: str, model: str, prompt: str, output_len: int, *
                 for choice in event.get("choices", []) or []:
                     delta = choice.get("text")
                     if delta is None:
-                        delta = (choice.get("delta") or {}).get("content")
+                        message = choice.get("delta") or {}
+                        # Thinking models stream reasoning first; it is output too.
+                        delta = message.get("content") or message.get("reasoning_content") or message.get("reasoning")
                     if delta:
                         if first_t is None:
                             first_t = now
                         chunk_times.append(now)
         end_t = time.perf_counter()
+        if chat and not usage.get("completion_tokens"):
+            # A chat server may stop early; without usage, claiming output_len would inflate the rate.
+            raise RuntimeError("chat stream returned no usage.completion_tokens")
         completion_tokens = int(usage.get("completion_tokens") or output_len)
         prompt_tokens = int(usage.get("prompt_tokens") or 0) or None
         ttft_s = (first_t or end_t) - submit_t
@@ -1159,7 +1248,16 @@ def stddev(values: list[float]) -> float | None:
     return statistics.stdev(values) if len(values) > 1 else (0.0 if values else None)
 
 
-def run_serve_client(base_url: str, model_name: str, *, concurrency: int, input_len: int, output_len: int) -> dict:
+def run_serve_client(
+    base_url: str,
+    model_name: str,
+    *,
+    concurrency: int,
+    input_len: int,
+    output_len: int,
+    api: str = "completions",
+    api_key: str = "",
+) -> dict:
     # Historical serve-stream runs used 8 prompts for c1/c4, 16 for c16, 32 for c32.
     num_prompts = max(8, concurrency)
     # Slow Halo C32 Vulkan cases have measured p99 TTFT near 2,900 seconds.
@@ -1174,6 +1272,8 @@ def run_serve_client(base_url: str, model_name: str, *, concurrency: int, input_
             make_prompt(100000 + warmup_id, 32),
             8,
             timeout_s=min(timeout_s, 300),
+            api=api,
+            api_key=api_key,
         )
 
     results: list[dict] = []
@@ -1188,6 +1288,8 @@ def run_serve_client(base_url: str, model_name: str, *, concurrency: int, input_
                 make_prompt(seq, input_len),
                 output_len,
                 timeout_s=timeout_s,
+                api=api,
+                api_key=api_key,
             )
             with lock:
                 results.append(result)
@@ -1437,8 +1539,181 @@ def run_one_vllm(entry: dict, models: dict, image_override: str | None) -> Path:
         sh(f"{DOCKER} rm -f {shlex.quote(container_name)} >/dev/null 2>&1 || true", check=False)
 
 
+def served_model_id(base_url: str, api_key: str = "") -> str:
+    status, body = json_request(f"{base_url}/v1/models", timeout=10, api_key=api_key)
+    if not 200 <= status < 300:
+        raise RuntimeError(f"/v1/models HTTP {status}: {body[:200]}")
+    data = (json.loads(body).get("data") or [])
+    if not data or not data[0].get("id"):
+        raise RuntimeError(f"/v1/models lists no model: {body[:200]}")
+    return str(data[0]["id"])
+
+
+def wait_generation(base_url: str, container_name: str, *, api: str, api_key: str, timeout_s: int) -> str:
+    """Wait until the server really generates; return the served model id.
+
+    Strata answers /v1/models while its engine is still loading, so readiness
+    is one short successful request, not a status endpoint.
+    """
+    deadline = time.monotonic() + timeout_s
+    last = ""
+    while time.monotonic() < deadline:
+        wait_health(
+            base_url, container_name, path="/v1/models", api_key=api_key,
+            timeout_s=max(1, int(deadline - time.monotonic())),
+        )
+        try:
+            model_name = served_model_id(base_url, api_key)
+            stream_completion(base_url, model_name, "Hello", 4, timeout_s=300, api=api, api_key=api_key)
+            return model_name
+        except Exception as exc:  # noqa: BLE001
+            last = str(exc)
+            time.sleep(10)
+    raise RuntimeError(f"server health timeout after {timeout_s}s; no generation; last={last}")
+
+
+def release_server_command(entry: dict, qdef: dict, backend: str, *, port: int, model_fn: str, tp: int) -> tuple[str, str]:
+    """Return (docker env/entrypoint args, public command text) for a release-image server."""
+    ctx = int(entry.get("ctx", 32768))
+    extra_env = {str(k): str(v) for k, v in (entry.get("env") or {}).items()}
+    if backend == "radiance":
+        # Same serve settings as the model card: int8 KV cache, n-gram table read from disk,
+        # speculative decoding off so the number is comparable with the other engines.
+        config = (
+            f'{{server: {{host: "0.0.0.0", port: {port}}}, models: {{inferstation-bench: {{'
+            f"model: /models/{model_fn}, tp: {tp}, max-num-seqs: {SERVE_MAX_CONCURRENCY}, "
+            f"max-model-len: {ctx}, kv-cache-dtype: i8, ngram-placement: disk, "
+            f"num-speculative-tokens: 0}}}}}}"
+        )
+        inner = f"echo {shlex.quote(config)} > /tmp/radiance.yaml && exec radiance --config /tmp/radiance.yaml"
+        env_args = "".join(f"-e {shlex.quote(f'{k}={v}')} " for k, v in extra_env.items())
+        return f"{env_args}--entrypoint sh", f"sh -c {shlex.quote(inner)}"
+    strata = qdef.get("strata") or {}
+    if not strata.get("family") or not strata.get("model"):
+        raise RuntimeError("strata runs need quants.<quant>.strata.{family,model} in registry.yaml")
+    env = {
+        "MODEL_PATH": "/models",
+        "FAMILY": str(strata["family"]),
+        "MODEL": str(strata["model"]),
+        "PORT": str(port),
+        "CONTEXT": str(ctx),
+        "API_KEY": STRATA_API_KEY,
+        "VISION": "off",
+        "DRAFTING": "off",
+        "TUNE": "quick",
+        "STRATA_ENGINE_READY_S": "3600",
+        **extra_env,
+    }
+    env_text = " ".join(f"{k}={v}" for k, v in env.items())
+    env_args = " ".join(f"-e {shlex.quote(f'{k}={v}')}" for k, v in env.items())
+    return env_args, f"env {env_text} /opt/strata/entrypoint.sh run"
+
+
+def run_one_release(entry: dict, models: dict, image_override: str | None) -> list[Path]:
+    """Serve-stream benchmark through an upstream release image (Radiance, Strata)."""
+    host_slug = entry["host"]
+    host_cfg = dict(HOSTS[host_slug])
+    host_cfg["slug"] = host_slug
+    model_slug = entry["model"]
+    quant = entry["quant"]
+    backend = entry["backend"]
+    bcfg = BACKENDS[backend]
+    model_def = models[model_slug]
+    qdef = model_def["quants"][quant]
+    model_path = ensure_model(host_cfg, model_slug, model_def, quant)
+    real_path = host_readlink(model_path)
+    real_dir = os.path.dirname(real_path)
+    real_fn = os.path.basename(real_path)
+    tp = int(entry.get("tp", 1))
+    entry = dict(entry, tp=tp)
+    image_ref = resolve_image(entry, host_cfg, backend, image_override)
+    engine_version = ensure_image(image_ref, backend=backend)
+    image_manifest_digest = image_digest(image_ref)
+    npls = [int(x) for x in entry["npls"]] if "npls" in entry else [int(entry.get("npl", 1))]
+    pp = int(entry.get("pp", 512))
+    tg = int(entry.get("tg", 128))
+    api = "chat" if backend == "strata" else "completions"
+    api_key = STRATA_API_KEY if backend == "strata" else ""
+
+    port = get_free_port()
+    container_name = (
+        f"inferstation-bench-{sanitize_container_part(host_slug)}-"
+        f"{sanitize_container_part(model_slug)}-{sanitize_container_part(quant)}-"
+        f"{os.getpid()}-{port}"
+    )
+    run_args, cmd_text = release_server_command(entry, qdef, backend, port=port, model_fn=real_fn, tp=tp)
+    docker_extra = apply_gpu_device(entry.get("docker_extra") or bcfg["docker_extra"], host_slug, tp)
+    # Radiance takes its command after the image; Strata runs its own entrypoint from env.
+    tail = f" -c {shlex.quote(shlex.split(cmd_text)[2])}" if backend == "radiance" else ""
+    base_url = f"http://127.0.0.1:{port}"
+    sh(f"{DOCKER} rm -f {shlex.quote(container_name)} >/dev/null 2>&1 || true", check=False)
+    try:
+        sh(
+            f"{DOCKER} run -d --name {shlex.quote(container_name)} {docker_extra} --network host "
+            f"{run_args} -v {shlex.quote(real_dir)}:/models:ro {image_ref}{tail}"
+        )
+        model_name = wait_generation(
+            base_url, container_name, api=api, api_key=api_key, timeout_s=RELEASE_READY_TIMEOUT_S
+        )
+        out_paths: list[Path] = []
+        for npl in npls:
+            bench = run_serve_client(
+                base_url, model_name, concurrency=npl, input_len=pp, output_len=tg, api=api, api_key=api_key
+            )
+            out_paths.append(
+                write_serve_record(
+                    entry, host_cfg, model_def, bcfg, image_ref, image_manifest_digest, engine_version, cmd_text, bench
+                )
+            )
+        return out_paths
+    except Exception:
+        logs = subprocess.run(
+            f"{DOCKER} logs --tail 200 {shlex.quote(container_name)}", shell=True, text=True, capture_output=True
+        )
+        if logs.stdout or logs.stderr:
+            print(logs.stdout, file=sys.stderr)
+            print(logs.stderr, file=sys.stderr)
+        raise
+    finally:
+        sh(f"{DOCKER} rm -f {shlex.quote(container_name)} >/dev/null 2>&1 || true", check=False)
+
+
+def release_already_benchmarked(entry: dict, image_override: str | None) -> bool:
+    """True when every record of this unit already exists for the current release image.
+
+    Release backends follow upstream releases, not the calendar: the weekly image
+    job leaves `:latest` untouched when there is no new release, so its digest is
+    the same as in the records of the last run and the unit is skipped.
+    """
+    backend = entry.get("backend", "cuda")
+    if backend not in RELEASE_BACKENDS or os.environ.get("BENCH_FORCE_RELEASE_RERUN") == "1":
+        return False
+    host_cfg = dict(HOSTS[entry["host"]])
+    host_cfg["slug"] = entry["host"]
+    image_ref = resolve_image(entry, host_cfg, backend, image_override)
+    ensure_image(image_ref, backend=backend)  # refreshes :latest; a no-op when unchanged
+    digest = image_digest(image_ref)
+    if not digest:
+        return False
+
+    def done(expected: Path) -> bool:
+        for path in REPO.glob(f"data/runs/*/{expected.name}"):
+            if not successful_serve_record(path):
+                continue
+            try:
+                if json.loads(path.read_text()).get("image_digest") == digest:
+                    return True
+            except Exception:  # noqa: BLE001
+                continue
+        return False
+
+    return all(done(path) for path in expected_serve_record_paths(entry, host_cfg, BACKENDS[backend]))
+
+
 def run_one(entry: dict, models: dict, image_override: str | None) -> list[Path]:
     backend = entry.get("backend", "cuda")
+    if backend in RELEASE_BACKENDS:
+        return run_one_release(entry, models, image_override)
     if backend in ("vllm", "vllm-rocm"):
         # vllm runner takes a single npl per docker invocation; iterate the
         # npls list at this layer so registry stays uniform.
@@ -1660,8 +1935,9 @@ def git_commit_push(out_paths: Path | list[Path], entry: dict) -> None:
         npl = int(entry.get("npl", 1))
         suffix = "" if npl == 1 else f" bs{npl}"
     backend = entry.get("backend", "cuda")
+    engine_label = backend if backend in RELEASE_BACKENDS else f"llama.cpp-{backend}"
     msg = (
-        f"bench({entry['host']}): {entry['model']} {entry['quant']}{suffix} llama.cpp-{backend}"
+        f"bench({entry['host']}): {entry['model']} {entry['quant']}{suffix} {engine_label}"
     )
     sh(
         f"cd {REPO} && git -c user.name='InferStation Bench Bot' "
@@ -1823,6 +2099,22 @@ def main() -> int:
         eff_image = image_override or r.get("image") or HOSTS.get(r["host"], {}).get("backends", {}).get(r.get("backend", "cuda"), "<unset>")
         print(f"  - {r['host']} :: {r['model']} :: {r['quant']} ({r.get('backend','cuda')}) bs={bs_disp} image={eff_image}")
     if args.dry_run:
+        return 0
+
+    # Release-image engines are measured once per upstream release.
+    pending_runs = []
+    for r in runs:
+        try:
+            if release_already_benchmarked(r, image_override):
+                print(f"[release-skip] {r['host']} :: {r['model']} :: {r['quant']} ({r['backend']}): "
+                      "no new upstream release since the last successful record")
+                continue
+        except Exception as e:  # noqa: BLE001 - an unreachable registry must not hide the unit
+            print(f"[release-check-fail] {r.get('backend')}: {e}; running it", file=sys.stderr)
+        pending_runs.append(r)
+    runs = pending_runs
+    if not runs:
+        print("nothing to do")
         return 0
 
     # Per-(host, model, quant) reference counter. When a key hits zero (after
