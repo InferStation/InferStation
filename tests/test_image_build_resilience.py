@@ -49,6 +49,7 @@ cat > "$tmp/bin/jq" <<'SH'
 case "$2" in
     '.model_tools // false') echo true ;;
     '.package_host // ""') echo local ;;
+    '.mesa_ppa // ""') echo "" ;;
     *) exit 1 ;;
 esac
 SH
@@ -212,6 +213,27 @@ rm -f "$tmp"
             source,
         )
         self.assertIn("! grep -rn 'std::in_range<int>(' csrc/rocm/", source)
+
+    def test_r9700_vulkan_image_takes_mesa_from_the_ppa(self):
+        dockerfiles = BUILD_SCRIPT.parent
+        meta = json.loads((dockerfiles / "llama-vulkan-r9700" / "meta.json").read_text())
+        self.assertEqual(meta["mesa_ppa"], "ppa:kisak/kisak-mesa")
+        # only the image that was measured opts in
+        for profile in ("llama-vulkan-halo", "llama-vulkan-4090", "llama-vulkan-spark"):
+            other = json.loads((dockerfiles / profile / "meta.json").read_text())
+            self.assertNotIn("mesa_ppa", other)
+        build = BUILD_SCRIPT.read_text()
+        self.assertIn("jq -r '.mesa_ppa // \"\"' \"$meta\"", build)
+        self.assertIn('args+=(--mesa-ppa "$mesa_ppa")', build)
+        package = (dockerfiles / "package-model-tools.sh").read_text()
+        self.assertIn('--build-arg "MESA_PPA=${MESA_PPA}"', package)
+        layer = (dockerfiles / "model-tools" / "Dockerfile").read_text()
+        self.assertIn('ARG MESA_PPA=""', layer)
+        self.assertIn('if [ -n "${MESA_PPA}" ]; then', layer)
+        # the benchmark starts the server with this ICD file
+        self.assertIn("test -f /usr/share/vulkan/icd.d/radeon_icd.json", layer)
+        bench = (dockerfiles.parent / "scripts" / "bench-batch.py").read_text()
+        self.assertIn("VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json", bench)
 
     def test_halo_main_transformers_pin_can_follow_upstream(self):
         source = HALO_MAIN_DOCKERFILE.read_text()

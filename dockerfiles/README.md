@@ -88,6 +88,22 @@ docker image inspect ghcr.io/inferstation/<profile>:<tag> \
 # expected: true
 ```
 
+A profile can also set `"mesa_ppa"` in its `meta.json`; the same wrapping step
+then upgrades `mesa-vulkan-drivers` from that PPA. Only `llama-vulkan-r9700`
+does (`ppa:kisak/kisak-mesa`, a third-party package source): on one R9700, with
+the same llama.cpp binaries, RADV 26.3.2 decoded a single request 21-29% faster
+than Ubuntu 26.04's 26.2.4 for Qwen3.6-35B-A3B and Qwen4-35B-A3B UD-Q4_K_M and
+about 5% faster for Qwen3.8-27B; totals at 32 concurrent requests moved 2-5%
+(2026-12-14). `llama-vulkan-halo` was not measured and is left on the upstream
+Mesa. The image records what it got:
+
+```bash
+docker run --rm --entrypoint cat ghcr.io/inferstation/llama-vulkan-r9700:<tag> \
+  /opt/inferstation/mesa-vulkan.txt
+# mesa-vulkan-drivers 26.3.2~kisak1~r
+# source ppa:kisak/kisak-mesa
+```
+
 ## vLLM Wheel And Runtime Images
 
 Radeon vLLM profiles use three layers:

@@ -8,6 +8,7 @@ TAG=""
 PUSH=1
 TAG_LATEST=0
 ALSO_TAGS=()
+MESA_PPA=""
 REPOS=()
 
 while [[ $# -gt 0 ]]; do
@@ -18,6 +19,8 @@ while [[ $# -gt 0 ]]; do
     --also-tag=*) ALSO_TAGS+=("${1#*=}"); shift ;;
     --also-tag) ALSO_TAGS+=("$2"); shift 2 ;;
     --no-push) PUSH=0; shift ;;
+    --mesa-ppa=*) MESA_PPA="${1#*=}"; shift ;;
+    --mesa-ppa) MESA_PPA="$2"; shift 2 ;;
     --) shift; REPOS+=("$@"); break ;;
     -*) echo "unknown option: $1" >&2; exit 2 ;;
     *) REPOS+=("$1"); shift ;;
@@ -59,11 +62,20 @@ for repo in "${REPOS[@]}"; do
 
   DOCKER_BUILDKIT=1 "${DOCKER_CMD[@]}" build \
     --build-arg "BASE_IMAGE=${image}" \
+    --build-arg "MESA_PPA=${MESA_PPA}" \
     --tag "$image" \
     --file "$SCRIPT_DIR/model-tools/Dockerfile" \
     "$SCRIPT_DIR/model-tools"
 
   [[ "$("${DOCKER_CMD[@]}" image inspect "$image" --format '{{ index .Config.Labels "org.inferstation.model-tools" }}')" == "true" ]]
+  if [[ -n "$MESA_PPA" ]]; then
+    # the upgrade really happened: the package comes from the PPA build
+    "${DOCKER_CMD[@]}" run --rm --entrypoint /bin/sh "$image" -c '
+      set -eu
+      cat /opt/inferstation/mesa-vulkan.txt
+      test -f /usr/share/vulkan/icd.d/radeon_icd.json
+    '
+  fi
   "${DOCKER_CMD[@]}" run --rm --entrypoint /bin/sh "$image" -c '
     set -eu
     /opt/inferstation/model-tools/bin/python -c "import huggingface_hub, modelscope"

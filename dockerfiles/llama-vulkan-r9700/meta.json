@@ -9,6 +9,7 @@
   "source_image": "ghcr.io/ggml-org/llama.cpp:full-vulkan",
   "mirror_host": "9700x8",
   "expected_size_mb": 1100,
-  "description": "Upstream ggml-org official Vulkan llama.cpp build, mirrored on the 9700x8 box (x86_64). Runs on AMD Radeon AI PRO R9700 (gfx1201) via mesa RADV (units pass VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.x86_64.json). Same upstream image as llama-vulkan-halo; Vulkan is vendor-agnostic.",
-  "model_tools": true
+  "description": "Upstream ggml-org official Vulkan llama.cpp build, mirrored on the 9700x8 box (x86_64). Runs on AMD Radeon AI PRO R9700 (gfx1201) via mesa RADV (units pass VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json). Same upstream image as llama-vulkan-halo, plus Mesa Vulkan drivers from the kisak-mesa PPA (mesa_ppa): RADV 26.3 is 21-29% faster than Ubuntu 26.04's 26.2.4 for single-request MoE decode on this card.",
+  "model_tools": true,
+  "mesa_ppa": "ppa:kisak/kisak-mesa"
 }

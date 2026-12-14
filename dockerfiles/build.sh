@@ -83,6 +83,9 @@ package_model_tools() {
   [[ "$no_latest" == "1" ]] || args+=(--latest)
   local alias
   for alias in "${also_tags[@]}"; do args+=(--also-tag "$alias"); done
+  # Vulkan images for Radeon cards can ask for newer Mesa drivers (see model-tools/Dockerfile).
+  local mesa_ppa; mesa_ppa=$(jq -r '.mesa_ppa // ""' "$meta")
+  [[ -z "$mesa_ppa" ]] || args+=(--mesa-ppa "$mesa_ppa")
   args+=("$registry")
 
   local args_q
