@@ -71,7 +71,11 @@ RUN if [ -n "${VLLM_COMMIT}" ]; then \
 # just an int-range bounds check on a non-negative stride; replace it with an
 # equivalent C++17 expression so the kernels compile on the rocm7.13 base
 # unchanged. Scoped to the gfx11 wheel only (main wheel untouched).
-RUN for value in b_row_stride_bytes group_stride; do \
+# The names are listed one by one on purpose: the replacement only checks the
+# upper bound, so each new call has to be read first (the trailing grep fails
+# the build on any call not listed). b_row_stride: skinny_gemms_int8.cuh, added
+# upstream 2026-12-09 (a9550b1d0c), an int64_t already checked >= K_in.
+RUN for value in b_row_stride_bytes group_stride b_row_stride; do \
             for f in $(grep -rl "std::in_range<int>(${value})" csrc/rocm/ 2>/dev/null); do \
                 sed -i "s/std::in_range<int>(${value})/(${value} <= static_cast<int64_t>(std::numeric_limits<int>::max()))/" "$f" \
                 && (grep -q '#include <limits>' "$f" || sed -i '1i #include <limits>' "$f") \

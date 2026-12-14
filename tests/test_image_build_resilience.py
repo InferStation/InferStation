@@ -208,7 +208,7 @@ rm -f "$tmp"
     def test_gfx11_patch_covers_all_known_stride_checks(self):
         source = HALO_GFX11_DOCKERFILE.read_text()
         self.assertIn(
-            "for value in b_row_stride_bytes group_stride; do",
+            "for value in b_row_stride_bytes group_stride b_row_stride; do",
             source,
         )
         self.assertIn("! grep -rn 'std::in_range<int>(' csrc/rocm/", source)
