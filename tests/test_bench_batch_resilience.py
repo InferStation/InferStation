@@ -1,8 +1,10 @@
 import importlib.util
+import json
 import shlex
 import socket
 import subprocess
 import sys
+import tempfile
 import unittest
 import urllib.error
 from pathlib import Path
@@ -227,6 +229,8 @@ class RetryTests(unittest.TestCase):
         self.assertIn("--continue-at -", inner)
         self.assertIn("model.gguf.partial", inner)
         self.assertIn("missing content length", inner)
+        self.assertIn("not enough disk", inner)
+        self.assertIn(f"exit {bench_batch.DISK_FULL_EXIT}", inner)
         subprocess.run(["sh", "-n", "-c", inner], check=True)
 
     def test_snapshot_download_is_staged_and_token_is_redacted(self):
@@ -311,6 +315,7 @@ class LlamaGpuGrowthTests(unittest.TestCase):
             mock.patch.object(bench_batch, "get_free_port", return_value=18000),
             mock.patch.object(bench_batch, "sh", side_effect=shell),
             mock.patch.object(bench_batch, "wait_health", health),
+            mock.patch.object(bench_batch, "require_idle_gpus"),
             mock.patch.object(bench_batch, "assert_llama_on_gpu"),
             mock.patch.object(bench_batch, "run_serve_client", return_value={}),
             mock.patch.object(
@@ -387,6 +392,287 @@ class SplitGgufAndWeeklyHostTests(unittest.TestCase):
         self.assertNotIn(("big", "radeon-r9700-sh"), hosts)
         self.assertIn(("small", "rtx-4090-sh"), hosts)
         self.assertFalse(any("weekly_hosts" in r for r in out))
+
+
+def completed(stdout=""):
+    return subprocess.CompletedProcess("", 0, stdout, "")
+
+
+class HostGuardTests(unittest.TestCase):
+    @staticmethod
+    def docker(listed_after_removal, removal=None):
+        """Fake docker: `ps -a` answers from the list in turn, `rm -f` returns or raises `removal`."""
+        listed = list(listed_after_removal)
+
+        def run(command, **_kwargs):
+            if " ps -a " in command:
+                return completed("4f1c\n" if listed.pop(0) else "")
+            if removal:
+                raise removal
+            return completed()
+
+        return mock.patch.object(bench_batch.subprocess, "run", side_effect=run)
+
+    def test_container_that_survives_removal_makes_the_host_unusable(self):
+        waits = []
+        with self.docker([True, True, True]) as run:
+            with self.assertRaisesRegex(bench_batch.HostUnusable, "cannot be removed"):
+                bench_batch.remove_container("inferstation-bench-x-1-2", sleeper=waits.append)
+        self.assertEqual(run.call_count, 6)  # three removals, each followed by a listing
+        self.assertEqual(len(waits), 2)
+
+    def test_container_removed_normally_or_on_a_later_attempt(self):
+        with self.docker([False]) as run:
+            bench_batch.remove_container("inferstation-bench-x-1-2", sleeper=lambda _: None)
+        self.assertEqual(run.call_count, 2)
+        with self.docker([True, False]) as run:
+            bench_batch.remove_container("inferstation-bench-x-1-2", sleeper=lambda _: None)
+        self.assertEqual(run.call_count, 4)
+
+    def test_removal_that_hangs_is_treated_like_one_that_fails(self):
+        hang = subprocess.TimeoutExpired("docker rm -f", 180)
+        with self.docker([True, True, True], removal=hang):
+            with self.assertRaises(bench_batch.HostUnusable):
+                bench_batch.remove_container("inferstation-bench-x-1-2", sleeper=lambda _: None)
+
+    def test_leftover_containers_exclude_those_of_a_live_batch(self):
+        listing = completed(
+            "inferstation-bench-host-model-q4-111-18000\n"
+            "inferstation-bench-host-model-q4-222-18001\n"
+            "someone-elses-container\n"
+        )
+        with mock.patch.object(bench_batch.subprocess, "run", return_value=listing), mock.patch.object(
+            bench_batch, "bench_driver_alive", side_effect=lambda pid: pid == 222
+        ):
+            self.assertEqual(
+                bench_batch.stale_bench_containers(), ["inferstation-bench-host-model-q4-111-18000"]
+            )
+
+    def test_preflight_stops_on_a_full_disk(self):
+        with mock.patch.object(bench_batch, "stale_bench_containers", return_value=[]), mock.patch.object(
+            bench_batch, "host_free_gib", return_value=3.0
+        ):
+            with self.assertRaisesRegex(bench_batch.HostUnusable, "3 GiB free"):
+                bench_batch.preflight_host({"slug": "h", "models_root": "/models"})
+        with mock.patch.object(bench_batch, "stale_bench_containers", return_value=[]), mock.patch.object(
+            bench_batch, "host_free_gib", return_value=None
+        ):
+            bench_batch.preflight_host({"slug": "h", "models_root": "/models"})  # unknown is not a failure
+
+    def test_snapshot_download_is_refused_when_the_disk_cannot_hold_it(self):
+        host = {"slug": "test", "models_root": "/models"}
+        model = {"params_b": 35, "quants": {"BF16": {"format": "hf-snapshot", "hf_repo": "owner/model"}}}
+        with mock.patch.object(bench_batch, "host_test", return_value=False), mock.patch.object(
+            bench_batch, "host_free_gib", return_value=60.0
+        ), mock.patch.object(bench_batch, "sh", return_value="") as shell, mock.patch.object(
+            bench_batch, "retry_command"
+        ) as download:
+            with self.assertRaisesRegex(bench_batch.DiskFull, "need about 80 GiB, have 60 GiB"):
+                bench_batch.ensure_model(host, "model", model, "BF16")
+        download.assert_not_called()
+        shell.assert_not_called()
+
+    def test_cleanup_removes_what_an_interrupted_download_left(self):
+        host = {"slug": "test", "models_root": "/models"}
+        gguf = {"host_dir": "m", "quants": {"Q4": {"filename": "m.gguf"}}}
+        snapshot = {"host_dir": "m", "quants": {"BF16": {"format": "hf-snapshot", "hf_repo": "o/m"}}}
+        with mock.patch.object(bench_batch, "host_any_exists", return_value=True) as exists, mock.patch.object(
+            bench_batch, "sh", return_value=""
+        ) as shell:
+            bench_batch.cleanup_model(host, "m", gguf, "Q4")
+            bench_batch.cleanup_model(host, "m", snapshot, "BF16")
+        self.assertIn("/models/m/m.gguf.partial", exists.call_args_list[0].args[0])
+        self.assertIn("/hostfs/models/m/m.gguf.partial", shell.call_args_list[0].args[0])
+        self.assertIn("/hostfs/models/m-BF16.partial", shell.call_args_list[1].args[0])
+        self.assertIn("/hostfs/models/m-BF16.download.tar", shell.call_args_list[1].args[0])
+
+    def test_only_the_gpus_of_the_unit_are_checked(self):
+        used = [57, 57, 26800, 3000, 57, 57, 57, 57]
+        with mock.patch.dict(bench_batch.os.environ, {"BENCH_GPU_DEVICE": ""}), mock.patch.object(
+            bench_batch, "amd_gpu_memory_mib", return_value=used
+        ):
+            self.assertEqual(bench_batch.gpu_memory_in_use("radeon-r9700-sh", 1), [("3", 3000)])
+            self.assertEqual(bench_batch.gpu_memory_in_use("radeon-r9700-sh", 2), [("3", 3000), ("2", 26800)])
+            self.assertEqual(bench_batch.gpu_memory_in_use("rtx-4090-sh", 1), [])
+        with mock.patch.object(bench_batch, "amd_gpu_memory_mib", return_value=[217]):
+            self.assertEqual(bench_batch.gpu_memory_in_use("ryzen-ai-max-395-03", 1), [("0", 217)])
+
+    def test_busy_gpu_waits_within_the_batch_budget_then_fails_fast(self):
+        waits = []
+        with mock.patch.object(bench_batch, "_GPU_WAIT_LEFT_S", 60), mock.patch.object(
+            bench_batch, "gpu_memory_in_use", return_value=[("3", 26800)]
+        ) as probe:
+            with self.assertRaisesRegex(bench_batch.GpuBusy, "GPU 3: 26800 MiB"):
+                bench_batch.require_idle_gpus("radeon-r9700-sh", 1, sleeper=waits.append)
+            self.assertEqual(waits, [15, 15, 15, 15])
+            # The budget is spent: the next unit fails without waiting again.
+            with self.assertRaises(bench_batch.GpuBusy):
+                bench_batch.require_idle_gpus("radeon-r9700-sh", 1, sleeper=waits.append)
+            self.assertEqual(waits, [15, 15, 15, 15])
+            self.assertEqual(probe.call_count, 6)
+
+    def test_gpu_that_frees_up_while_waiting_is_used(self):
+        waits = []
+        with mock.patch.object(bench_batch, "_GPU_WAIT_LEFT_S", 600), mock.patch.object(
+            bench_batch, "gpu_memory_in_use", side_effect=[[("0", 9000)], [("0", 217)]]
+        ):
+            bench_batch.require_idle_gpus("ryzen-ai-max-395-03", 1, sleeper=waits.append)
+            self.assertEqual(bench_batch._GPU_WAIT_LEFT_S, 585)
+        self.assertEqual(waits, [15])
+
+    def test_gpu_check_can_be_disabled(self):
+        with mock.patch.object(bench_batch, "GPU_IDLE_MAX_MIB", 0), mock.patch.object(
+            bench_batch, "gpu_memory_in_use"
+        ) as probe:
+            bench_batch.require_idle_gpus("radeon-r9700-sh", 1)
+        probe.assert_not_called()
+
+    def test_host_level_failures_are_not_retried(self):
+        for error in (
+            bench_batch.HostUnusable("container cannot be removed"),
+            bench_batch.GpuBusy("GPU in use by another process"),
+            bench_batch.DiskFull("not enough disk"),
+            subprocess.CalledProcessError(bench_batch.DISK_FULL_EXIT, "docker run curlimages/curl:8.10.1"),
+        ):
+            self.assertFalse(bench_batch.retryable_run_failure(error), str(error))
+
+
+class FailureReportTests(unittest.TestCase):
+    RUN = {"host": "radeon-r9700-sh", "model": "m", "quant": "Q4", "backend": "rocm", "npl": 4}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        for patch in (
+            mock.patch.object(bench_batch, "FAILURES_DIR", Path(self.tmp.name)),
+            mock.patch.dict(bench_batch.os.environ, {"BENCH_RUN_DATE": "2026-12-19", "GITHUB_RUN_ID": ""}),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.path = Path(self.tmp.name) / "2026-12-19" / "radeon-r9700-sh.json"
+
+    def test_kinds(self):
+        cases = {
+            "gpu-busy": bench_batch.GpuBusy("GPU in use"),
+            "host-unusable": bench_batch.HostUnusable("stuck"),
+            "disk": subprocess.CalledProcessError(bench_batch.DISK_FULL_EXIT, "docker run curlimages/curl:8.10.1"),
+            "download": subprocess.CalledProcessError(1, "docker run curlimages/curl:8.10.1 sh -c ..."),
+            "image-pull": subprocess.CalledProcessError(1, "docker pull ghcr.io/example/image:latest"),
+            "gpu-oom": RuntimeError("server container exited before health check passed\ncudaMalloc failed: out of memory"),
+            "server-exited": RuntimeError("server container exited before health check passed\nunknown model architecture"),
+            "server-timeout": RuntimeError("server health timeout after 1800s; last=HTTP 0"),
+            "client": RuntimeError("serve-stream failed: completed=27/32, errors=['timed out']"),
+            "other": ValueError("something else"),
+        }
+        for kind, error in cases.items():
+            self.assertEqual(bench_batch.failure_kind(error), kind)
+
+    def test_reason_is_safe_for_a_public_repository(self):
+        command = (
+            "docker run -v /home/someone/models:/dst curlimages/curl:8.10.1 sh -c "
+            "'curl -o x http://10.1.2.3/inferstation-models/M.gguf'"
+        )
+        self.assertEqual(
+            bench_batch.public_reason(subprocess.CalledProcessError(1, command)), "command exited with status 1"
+        )
+        logs = (
+            "server container exited before health check passed\n"
+            "0.00.027.848 I srv  load_model: loading model '/home/someone/models/M.gguf'\n"
+            "0.01.100.000 E fetch http://10.1.2.3/inferstation-models/M.gguf failed, token hf_abcdefgh12345678 "
+            "see https://huggingface.co/owner/model\n"
+            "0.01.200.000 I srv  exiting\n"
+        )
+        reason = bench_batch.public_reason(RuntimeError(logs))
+        self.assertTrue(reason.startswith("server container exited before health check passed | E fetch <url> failed"))
+        self.assertIn("https://huggingface.co/owner/model", reason)
+        for secret in ("10.1.2.3", "inferstation-models", "hf_abcdefgh12345678", "someone"):
+            self.assertNotIn(secret, reason)
+        self.assertLessEqual(len(bench_batch.public_reason(RuntimeError("x" * 5000))), 300)
+
+    def test_report_tracks_reruns(self):
+        other = dict(self.RUN, quant="Q8")
+        busy = bench_batch.GpuBusy("GPU in use by another process (GPU 3: 26800 MiB)")
+        written = bench_batch.write_failure_reports(
+            [self.RUN, other], [(self.RUN, busy, "t1"), (other, busy, "t1")]
+        )
+        self.assertEqual(written, [self.path])
+        report = json.loads(self.path.read_text())
+        self.assertEqual([f["quant"] for f in report["failures"]], ["Q4", "Q8"])
+        self.assertEqual(report["failures"][0]["kind"], "gpu-busy")
+        self.assertEqual(report["failures"][0]["concurrency"], [4])
+
+        # A later batch retries only Q4 and it succeeds: Q4 leaves the report, Q8 stays.
+        bench_batch.write_failure_reports([self.RUN], [])
+        report = json.loads(self.path.read_text())
+        self.assertEqual([f["quant"] for f in report["failures"]], ["Q8"])
+
+        # Q8 fails again for another reason: its entry is replaced, not duplicated.
+        bench_batch.write_failure_reports([other], [(other, RuntimeError("server health timeout after 1800s"), "t3")])
+        report = json.loads(self.path.read_text())
+        self.assertEqual([(f["quant"], f["kind"], f["at"]) for f in report["failures"]], [("Q8", "server-timeout", "t3")])
+
+    def test_no_report_is_created_for_a_clean_batch(self):
+        self.assertEqual(bench_batch.write_failure_reports([self.RUN], []), [])
+        self.assertFalse(self.path.exists())
+
+    def test_abort_is_recorded_and_cleared_by_the_next_batch(self):
+        aborted = {"host": "radeon-r9700-sh", "kind": "host-unusable", "reason": "stuck", "at": "t", "not_run": 7}
+        bench_batch.write_failure_reports([], [], aborted)
+        self.assertEqual(json.loads(self.path.read_text())["aborted"]["not_run"], 7)
+        bench_batch.write_failure_reports([self.RUN], [])
+        self.assertNotIn("aborted", json.loads(self.path.read_text()))
+
+
+class BatchAbortTests(unittest.TestCase):
+    RUNS = [
+        {"host": "ryzen-ai-max-395-03", "model": "m", "quant": q, "backend": "vulkan", "npl": 1}
+        for q in ("Q2", "Q4", "Q8")
+    ]
+
+    def run_main(self, outcomes, preflight=None):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        registry = {"runs": self.RUNS, "models": {"m": {"quants": {}}}}
+        unit = mock.Mock(side_effect=outcomes)
+        patches = [
+            mock.patch.object(sys, "argv", ["bench-batch.py", "--skip-push", "--skip-push-site", "--keep-models"]),
+            mock.patch.dict(bench_batch.os.environ, {"BENCH_RUN_DATE": "2026-12-19", "GITHUB_ACTIONS": ""}),
+            mock.patch.object(bench_batch.yaml, "safe_load", return_value=registry),
+            mock.patch.object(bench_batch, "expand_weekly_runs", side_effect=lambda runs: list(runs)),
+            mock.patch.object(bench_batch, "FAILURES_DIR", Path(tmp.name)),
+            mock.patch.object(bench_batch, "preflight_host", side_effect=preflight),
+            mock.patch.object(bench_batch, "run_one_with_retries", unit),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        code = bench_batch.main()
+        report_path = Path(tmp.name) / "2026-12-19" / "ryzen-ai-max-395-03.json"
+        return code, unit, json.loads(report_path.read_text()) if report_path.exists() else None
+
+    def test_unremovable_container_stops_the_batch(self):
+        stuck = bench_batch.HostUnusable("container x cannot be removed")
+        code, unit, report = self.run_main([[Path("r.json")], stuck, AssertionError("must not run")])
+        self.assertEqual(code, 3)
+        self.assertEqual(unit.call_count, 2)
+        self.assertEqual([f["quant"] for f in report["failures"]], ["Q4"])
+        self.assertEqual(report["aborted"]["kind"], "host-unusable")
+        self.assertEqual(report["aborted"]["not_run"], 1)
+
+    def test_ordinary_failure_is_recorded_and_the_batch_goes_on(self):
+        busy = bench_batch.GpuBusy("GPU in use by another process")
+        code, unit, report = self.run_main([[Path("r.json")], busy, [Path("r.json")]])
+        self.assertEqual(code, 1)
+        self.assertEqual(unit.call_count, 3)
+        self.assertEqual([(f["quant"], f["kind"]) for f in report["failures"]], [("Q4", "gpu-busy")])
+        self.assertNotIn("aborted", report)
+
+    def test_failed_preflight_runs_nothing(self):
+        code, unit, report = self.run_main([], preflight=bench_batch.HostUnusable("only 3 GiB free for models"))
+        self.assertEqual(code, 3)
+        unit.assert_not_called()
+        self.assertEqual(report["failures"], [])
+        self.assertEqual(report["aborted"]["not_run"], 3)
 
 
 if __name__ == "__main__":

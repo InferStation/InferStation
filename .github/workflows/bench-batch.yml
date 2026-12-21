@@ -180,6 +180,9 @@ jobs:
           BENCH_RUN_DATE: ${{ inputs.run_date || '' }}
           BENCH_GPU_DEVICE: ${{ inputs.gpu_device || '' }}
           BENCH_GPU_MEMORY_UTILIZATION: ${{ inputs.gpu_memory_utilization || '' }}
+          # Optional repository variables; empty keeps the defaults in scripts/bench-batch.py.
+          BENCH_GPU_IDLE_MAX_MIB: ${{ vars.BENCH_GPU_IDLE_MAX_MIB }}
+          BENCH_GPU_IDLE_WAIT_S: ${{ vars.BENCH_GPU_IDLE_WAIT_S }}
           BENCH_IMAGE: ${{ inputs.image || '' }}
           BENCH_REQUEST_TIMEOUT: ${{ inputs.request_timeout || '3600' }}
           BENCH_PUSH_BATCH_SIZE: ${{ inputs.push_batch_size || '20' }}

@@ -185,6 +185,32 @@ RETRY_DELAY_SECONDS = max(0, int(os.environ.get("BENCH_RETRY_DELAY_SECONDS", "10
 SERVE_CONCURRENCIES = [1, 4, 16, 32]
 SERVE_MAX_CONCURRENCY = max(SERVE_CONCURRENCIES)
 
+# Guards against measuring on a host that cannot give valid numbers.
+# Free space that must remain under models_root on top of what a download needs.
+MIN_FREE_DISK_GIB = max(0, int(os.environ.get("BENCH_MIN_FREE_DISK_GIB") or "10"))
+# A GPU holding more than this before a unit starts is in use by someone else. 0 disables the check.
+GPU_IDLE_MAX_MIB = int(os.environ.get("BENCH_GPU_IDLE_MAX_MIB") or "2048")
+# How long one batch may wait, in total, for busy GPUs before it starts failing units.
+GPU_IDLE_WAIT_S = max(0, int(os.environ.get("BENCH_GPU_IDLE_WAIT_S") or "21600"))
+CONTAINER_REMOVE_TIMEOUT_S = max(1, int(os.environ.get("BENCH_CONTAINER_REMOVE_TIMEOUT", "180")))
+BENCH_CONTAINER_PREFIX = "inferstation-bench-"
+# Exit status of the download script when the target filesystem cannot hold the file.
+DISK_FULL_EXIT = 75
+# Units that failed, one file per (run date, result host). Outside data/runs so the site ignores it.
+FAILURES_DIR = REPO / "data" / "failures"
+
+
+class HostUnusable(Exception):
+    """The host cannot give valid numbers any more; the whole batch must stop."""
+
+
+class GpuBusy(RuntimeError):
+    """Another process is using the GPUs this unit would be measured on."""
+
+
+class DiskFull(RuntimeError):
+    """The model filesystem cannot hold the next download."""
+
 # Host metadata. Keyed by the slug used in registry `runs[].host`.
 # IMPORTANT: BOTH `name` (display) AND the slug key (used in URLs / filenames)
 # are public. Do NOT use internal hostnames, datacenter/site identifiers,
@@ -498,6 +524,44 @@ def host_file_size(path: str) -> int:
     return int(out)
 
 
+def host_any_exists(paths: list[str]) -> bool:
+    """Whether any of the paths (file or directory) exists on the host."""
+    targets = " ".join(shlex.quote(f"/hostfs{path}") for path in paths)
+    script = f'for p in {targets}; do [ -e "$p" ] && exit 0; done; exit 1'
+    rc = subprocess.run(
+        f"{DOCKER} run --rm -v /:/hostfs:ro alpine:3 sh -c {shlex.quote(script)}",
+        shell=True,
+    ).returncode
+    return rc == 0
+
+
+def host_free_gib(path: str) -> float | None:
+    """Free space on the host filesystem holding `path` (or its nearest existing parent); None if unknown."""
+    script = (
+        f"p={shlex.quote(f'/hostfs{path}')}; "
+        'while [ ! -e "$p" ]; do p=$(dirname "$p"); done; df -Pk "$p" | tail -n 1'
+    )
+    try:
+        out = sh(
+            f"{DOCKER} run --rm -v /:/hostfs:ro alpine:3 sh -c {shlex.quote(script)}",
+            capture=True,
+        )
+        return int(out.split()[3]) / 2**20
+    except (subprocess.CalledProcessError, IndexError, ValueError, AttributeError):
+        return None
+
+
+def require_free_disk(path: str, need_gib: float, what: str) -> None:
+    """Fail before a download that the filesystem cannot hold.
+
+    A download that fills the disk does not just fail its own unit: it leaves a
+    partial file behind and takes the runner (and everyone else on the host) down.
+    """
+    free = host_free_gib(path)
+    if free is not None and free < need_gib:
+        raise DiskFull(f"not enough disk for {what}: need about {need_gib:.0f} GiB, have {free:.0f} GiB")
+
+
 def resolve_image(entry: dict, host_cfg: dict, backend: str, override: str | None) -> str:
     """Pick the container image for one run.
 
@@ -592,6 +656,73 @@ def apply_gpu_device(docker_extra: str, host: str = "", tp: int = 1) -> str:
         devices = " ".join(f"--device={nodes[int(i)]}" for i in device_ids)
         return dri.sub(devices, docker_extra, count=1)
     raise ValueError("GPU pinning requires NVIDIA, ROCm or Vulkan Docker args")
+
+
+def amd_gpu_memory_mib() -> list[int]:
+    """MiB in use (VRAM + GTT) on every amdgpu card, ordered by PCI address, which is the amd-smi index order."""
+    cards: dict[str, int] = {}
+    for dev in Path("/sys/class/drm").glob("card[0-9]*/device"):
+        try:
+            used = int((dev / "mem_info_vram_used").read_text()) + int((dev / "mem_info_gtt_used").read_text())
+        except (OSError, ValueError):
+            continue  # connector entries and non-amdgpu cards
+        cards[os.path.basename(os.path.realpath(dev))] = used // 2**20
+    return [used for _, used in sorted(cards.items())]
+
+
+def gpu_memory_in_use(host: str, tp: int) -> list[tuple[str, int]]:
+    """(GPU index, MiB in use) for the GPUs a unit would run on; empty when it cannot be read.
+
+    Only AMD hosts are covered: their idle baseline is known (well under 1 GiB
+    per card). The NVIDIA hosts are not checked until theirs has been looked at.
+    """
+    if HOSTS.get(host, {}).get("vendor") != "AMD":
+        return []
+    used = amd_gpu_memory_mib()
+    device_ids = select_gpu_devices(host, tp)
+    if device_ids is None:
+        device_ids = [str(i) for i in range(len(used))]
+    if not used or max((int(i) for i in device_ids), default=0) >= len(used):
+        return []
+    return [(i, used[int(i)]) for i in device_ids]
+
+
+# Seconds this batch may still spend waiting for busy GPUs, shared by all units.
+_GPU_WAIT_LEFT_S = GPU_IDLE_WAIT_S
+
+
+def require_idle_gpus(host: str, tp: int, *, sleeper=time.sleep) -> None:
+    """Refuse to measure on GPUs that another process is using.
+
+    Shared hosts hand the same cards to several users. A unit started on a card
+    that is busy either fails to load or, worse, completes and records a number
+    several times too low that looks like any other result. Wait for the cards
+    within a per-batch budget; once it is spent, fail units straight away.
+    """
+    global _GPU_WAIT_LEFT_S
+    if GPU_IDLE_MAX_MIB <= 0:
+        return
+    waited = 0
+    while True:
+        busy = [(gpu, mib) for gpu, mib in gpu_memory_in_use(host, tp) if mib > GPU_IDLE_MAX_MIB]
+        if not busy:
+            if waited:
+                print(f"[gpu-busy] GPUs free after {waited}s", flush=True)
+            return
+        detail = ", ".join(f"GPU {gpu}: {mib} MiB" for gpu, mib in busy)
+        if _GPU_WAIT_LEFT_S <= 0:
+            break
+        if not waited:
+            print(f"[gpu-busy] {detail}; waiting up to {_GPU_WAIT_LEFT_S}s", flush=True)
+            annotate("warning", "bench waiting for GPU", f"{host}: {detail} in use by another process")
+        step = min(15, _GPU_WAIT_LEFT_S)
+        sleeper(step)
+        _GPU_WAIT_LEFT_S -= step
+        waited += step
+    raise GpuBusy(
+        f"GPU in use by another process ({detail}; idle limit {GPU_IDLE_MAX_MIB} MiB); "
+        "refusing to measure on a shared GPU"
+    )
 
 
 def resolve_gpu_memory_utilization(entry: dict) -> float:
@@ -698,9 +829,14 @@ def ensure_model(host_cfg: dict, model_slug: str, model_def: dict, quant: str) -
         if archive_url and "$" in archive_url:
             raise RuntimeError(f"unset variable in archive_url {archive_url!r}; set INFERSTATION_MODEL_MIRROR")
         archive_sha256 = qdef.get("archive_sha256") or model_def.get("archive_sha256")
+        # Size is not known before the download: about 2 GiB per billion parameters at 16 bit, less when quantized.
+        gib_per_b = 2.0 if "16" in quant else 1.1 if "8" in quant else 0.7 if "4" in quant else 2.0
+        weights_gib = float(model_def.get("params_b") or 0) * gib_per_b
         if archive_url:
             if not archive_sha256:
                 raise RuntimeError(f"missing archive_sha256 for {model_slug}:{quant}")
+            # The archive and its extracted copy are on disk at the same time.
+            require_free_disk(snap_dir, weights_gib * 2 + MIN_FREE_DISK_GIB, f"{model_slug}:{quant}")
             archive_path = f"{snap_dir}.download.tar"
             partial_dir = f"{snap_dir}.partial"
             parent_dir = os.path.dirname(snap_dir)
@@ -732,6 +868,7 @@ def ensure_model(host_cfg: dict, model_slug: str, model_def: dict, quant: str) -
         repo = qdef.get("hf_repo") or model_def.get("hf_repo")
         if not repo:
             raise RuntimeError(f"no snapshot source configured for {model_slug}:{quant}")
+        require_free_disk(snap_dir, weights_gib + MIN_FREE_DISK_GIB, f"{model_slug}:{quant}")
         partial_dir = f"{snap_dir}.partial"
         parent_dir = os.path.dirname(snap_dir)
         sh(
@@ -833,6 +970,12 @@ def ensure_model(host_cfg: dict, model_slug: str, model_def: dict, quant: str) -
             "echo \"missing content length\" >&2; exit 1; fi; "
             f"current=$([ -f {shlex.quote(partial)} ] && wc -c < {shlex.quote(partial)} || echo 0); "
             f"if [ \"$current\" -gt \"$expected\" ]; then rm -f {shlex.quote(partial)}; current=0; fi; "
+            # Do not start a download the filesystem cannot hold: filling the disk takes the host down.
+            "avail=$(df -Pk /dst | awk 'NR == 2 { print $4 }'); "
+            f"need=$(( (expected - current) / 1024 + {MIN_FREE_DISK_GIB} * 1048576 )); "
+            "if [ -n \"$avail\" ] && [ \"$avail\" -lt \"$need\" ]; then "
+            "echo \"not enough disk: need ${need} KiB, have ${avail} KiB\" >&2; "
+            f"exit {DISK_FULL_EXIT}; fi; "
             "attempt=1; while :; do "
             f"curl -fL --retry 2 --retry-all-errors --retry-delay 5 --connect-timeout 30 "
             f"--continue-at - \"$@\" -o {shlex.quote(partial)} {shlex.quote(url)} || true; "
@@ -878,17 +1021,20 @@ def cleanup_model(host_cfg: dict, model_slug: str, model_def: dict, quant: str) 
     if fmt == "hf-snapshot":
         local_path = (qdef.get("local_paths") or {}).get(host_cfg.get("slug", "")) or qdef.get("local_path")
         snap_dir = local_path.rstrip("/") if local_path else f"{host_cfg['models_root']}/{host_dir}-{quant}"
-        if not host_dir_test(snap_dir):
+        # An interrupted download leaves only the staging copies; they are as large as the model.
+        leftovers = [snap_dir, f"{snap_dir}.partial", f"{snap_dir}.download.tar"]
+        if not host_any_exists(leftovers):
             return
-        print(f"[cleanup] rm -rf {snap_dir}")
+        print(f"[cleanup] rm -rf {' '.join(leftovers)}")
+        targets = " ".join(f"/hostfs{path}" for path in leftovers)
         sh(
             f"{DOCKER} run --rm -v /:/hostfs alpine:3 "
-            f"sh -c {shlex.quote(f'rm -rf /hostfs{snap_dir}')}"
+            f"sh -c {shlex.quote(f'rm -rf {targets}')}"
         )
         return
     model_dir = f"{host_cfg['models_root']}/{host_dir}"
     paths = [f"{model_dir}/{fn}" for fn in gguf_parts(qdef["filename"])]
-    if not any(host_test(path) for path in paths):
+    if not host_any_exists(paths + [f"{path}.partial" for path in paths]):
         return
     print(f"[cleanup] rm {' '.join(paths)}")
     targets = " ".join(f"/hostfs{path} /hostfs{path}.partial" for path in paths)
@@ -919,6 +1065,81 @@ def cleanup_weekly_models(host_cfg: dict, models: dict) -> None:
 def sanitize_container_part(value: str) -> str:
     out = "".join(c.lower() if c.isalnum() else "-" for c in value)
     return "-".join(part for part in out.split("-") if part)[:48] or "bench"
+
+
+def container_exists(name: str) -> bool:
+    out = subprocess.run(
+        f"{DOCKER} ps -a -q --filter {shlex.quote(f'name=^/{name}$')}",
+        shell=True,
+        text=True,
+        capture_output=True,
+    )
+    return bool((out.stdout or "").strip())
+
+
+def remove_container(name: str, *, attempts: int = 3, sleeper=time.sleep) -> None:
+    """Remove a bench container and make sure it is really gone.
+
+    A server stuck inside the GPU driver ignores SIGKILL: `docker rm -f` fails,
+    the container keeps its GPU memory, and every later unit on the host fails
+    or is measured on a degraded machine. Ignoring that error let a shard run
+    on for hours after the host had stopped being usable.
+    """
+    cmd = f"{DOCKER} rm -f {shlex.quote(name)}"
+    print(f"$ {cmd}", flush=True)
+    for attempt in range(1, attempts + 1):
+        try:
+            subprocess.run(cmd, shell=True, text=True, capture_output=True, timeout=CONTAINER_REMOVE_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            pass
+        if not container_exists(name):
+            return
+        if attempt < attempts:
+            sleeper(RETRY_DELAY_SECONDS)
+    raise HostUnusable(
+        f"container {name} cannot be removed (its process is probably stuck in the GPU driver) "
+        "and still holds GPU memory; the host needs manual cleanup or a reboot"
+    )
+
+
+def bench_driver_alive(pid: int) -> bool:
+    """Whether `pid` is a bench-batch process on this host (container names end in <driver pid>-<port>)."""
+    try:
+        return b"bench-batch" in Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return False
+
+
+def stale_bench_containers() -> list[str]:
+    """Bench containers left behind by an earlier run whose driver process is gone."""
+    out = subprocess.run(
+        f"{DOCKER} ps -a --filter name={BENCH_CONTAINER_PREFIX} --format '{{{{.Names}}}}'",
+        shell=True,
+        text=True,
+        capture_output=True,
+    )
+    stale = []
+    for name in (out.stdout or "").split():
+        owner = re.search(r"-(\d+)-\d+$", name)
+        if not name.startswith(BENCH_CONTAINER_PREFIX):
+            continue
+        if owner and int(owner.group(1)) != os.getpid() and bench_driver_alive(int(owner.group(1))):
+            continue  # another batch on this host is using it
+        stale.append(name)
+    return stale
+
+
+def preflight_host(host_cfg: dict) -> None:
+    """Stop before the first unit when the host cannot give valid numbers."""
+    for name in stale_bench_containers():
+        print(f"[preflight] removing leftover container {name}", flush=True)
+        remove_container(name)
+    free = host_free_gib(host_cfg["models_root"])
+    if free is not None and free < MIN_FREE_DISK_GIB:
+        raise HostUnusable(
+            f"only {free:.0f} GiB free for models; at least {MIN_FREE_DISK_GIB} GiB is needed before any download"
+        )
+    print(f"[preflight] {host_cfg.get('slug', '')}: free disk {'unknown' if free is None else f'{free:.0f} GiB'}", flush=True)
 
 
 def get_free_port() -> int:
@@ -1469,6 +1690,7 @@ def run_one_vllm(entry: dict, models: dict, image_override: str | None) -> Path:
         entry.get("docker_extra") or bcfg["docker_extra"], host_slug, tp
     )
     model_def = models[model_slug]
+    require_idle_gpus(host_slug, tp)  # before the download: no point fetching weights for a busy GPU
     snap_dir = ensure_model(host_cfg, model_slug, model_def, quant)
     real_dir = host_readlink(snap_dir) or snap_dir
     image_ref = resolve_image(entry, host_cfg, backend, image_override)
@@ -1502,6 +1724,7 @@ def run_one_vllm(entry: dict, models: dict, image_override: str | None) -> Path:
         f"{f' {vllm_args}' if vllm_args else ''}"
     )
     base_url = f"http://127.0.0.1:{port}"
+    require_idle_gpus(host_slug, tp)
     sh(f"{DOCKER} rm -f {shlex.quote(container_name)} >/dev/null 2>&1 || true", check=False)
     try:
         sh(
@@ -1536,7 +1759,7 @@ def run_one_vllm(entry: dict, models: dict, image_override: str | None) -> Path:
             print(logs.stderr, file=sys.stderr)
         raise
     finally:
-        sh(f"{DOCKER} rm -f {shlex.quote(container_name)} >/dev/null 2>&1 || true", check=False)
+        remove_container(container_name)
 
 
 def served_model_id(base_url: str, api_key: str = "") -> str:
@@ -1620,11 +1843,12 @@ def run_one_release(entry: dict, models: dict, image_override: str | None) -> li
     bcfg = BACKENDS[backend]
     model_def = models[model_slug]
     qdef = model_def["quants"][quant]
+    tp = int(entry.get("tp", 1))
+    require_idle_gpus(host_slug, tp)  # before the download: no point fetching weights for a busy GPU
     model_path = ensure_model(host_cfg, model_slug, model_def, quant)
     real_path = host_readlink(model_path)
     real_dir = os.path.dirname(real_path)
     real_fn = os.path.basename(real_path)
-    tp = int(entry.get("tp", 1))
     entry = dict(entry, tp=tp)
     image_ref = resolve_image(entry, host_cfg, backend, image_override)
     engine_version = ensure_image(image_ref, backend=backend)
@@ -1646,6 +1870,7 @@ def run_one_release(entry: dict, models: dict, image_override: str | None) -> li
     # Radiance takes its command after the image; Strata runs its own entrypoint from env.
     tail = f" -c {shlex.quote(shlex.split(cmd_text)[2])}" if backend == "radiance" else ""
     base_url = f"http://127.0.0.1:{port}"
+    require_idle_gpus(host_slug, tp)
     sh(f"{DOCKER} rm -f {shlex.quote(container_name)} >/dev/null 2>&1 || true", check=False)
     try:
         sh(
@@ -1675,7 +1900,7 @@ def run_one_release(entry: dict, models: dict, image_override: str | None) -> li
             print(logs.stderr, file=sys.stderr)
         raise
     finally:
-        sh(f"{DOCKER} rm -f {shlex.quote(container_name)} >/dev/null 2>&1 || true", check=False)
+        remove_container(container_name)
 
 
 def release_already_benchmarked(entry: dict, image_override: str | None) -> bool:
@@ -1734,6 +1959,8 @@ def run_one(entry: dict, models: dict, image_override: str | None) -> list[Path]
     quant = entry["quant"]
     bcfg = BACKENDS[backend]
     model_def = models[model_slug]
+    # Before the download: no point fetching weights for a busy GPU. The exact GPU set is checked again in serve().
+    require_idle_gpus(host_slug, int(entry.get("tp", 1)))
     model_path = ensure_model(host_cfg, model_slug, model_def, quant)
     real_path = host_readlink(model_path)
     real_dir = os.path.dirname(real_path)
@@ -1787,6 +2014,7 @@ def run_one(entry: dict, models: dict, image_override: str | None) -> list[Path]
             unit.get("docker_extra") or bcfg["docker_extra"], host_slug, tp
         )
         base_url = f"http://127.0.0.1:{port}"
+        require_idle_gpus(host_slug, tp)
         sh(f"{DOCKER} rm -f {shlex.quote(container_name)} >/dev/null 2>&1 || true", check=False)
         try:
             sh(
@@ -1825,7 +2053,7 @@ def run_one(entry: dict, models: dict, image_override: str | None) -> list[Path]
                 print(logs.stderr, file=sys.stderr)
             raise
         finally:
-            sh(f"{DOCKER} rm -f {shlex.quote(container_name)} >/dev/null 2>&1 || true", check=False)
+            remove_container(container_name)
 
     try:
         return serve(entry)
@@ -1857,6 +2085,10 @@ def context_oom_failure(exc: Exception) -> bool:
 
 def retryable_run_failure(exc: Exception) -> bool:
     """Whether rerunning a whole benchmark unit can recover this failure."""
+    if isinstance(exc, (HostUnusable, GpuBusy, DiskFull)):
+        return False
+    if isinstance(exc, subprocess.CalledProcessError) and exc.returncode == DISK_FULL_EXIT:
+        return False
     if isinstance(exc, (TimeoutError, socket.timeout)):
         return True
     if isinstance(exc, urllib.error.URLError):
@@ -1916,7 +2148,155 @@ def run_one_with_retries(
     raise AssertionError("unit retry loop exhausted")
 
 
-def git_commit_push(out_paths: Path | list[Path], entry: dict) -> None:
+def result_host_of(entry: dict) -> str:
+    return entry.get("result_host") or entry["host"]
+
+
+def unit_concurrency(entry: dict) -> list[int]:
+    return [int(x) for x in entry["npls"]] if "npls" in entry else [int(entry.get("npl", 1))]
+
+
+def failure_kind(exc: BaseException) -> str:
+    """Coarse cause of a failed unit, for the failure report and the job summary."""
+    if isinstance(exc, HostUnusable):
+        return "host-unusable"
+    if isinstance(exc, GpuBusy):
+        return "gpu-busy"
+    if isinstance(exc, DiskFull):
+        return "disk"
+    text = str(exc).lower()
+    if isinstance(exc, subprocess.CalledProcessError):
+        command = str(exc.cmd).lower()
+        if exc.returncode == DISK_FULL_EXIT:
+            return "disk"
+        if "docker pull" in command or " pull " in command:
+            return "image-pull"
+        if any(marker in command for marker in ("curlimages/curl", "hf download", "curl -")):
+            return "download"
+        return "command"
+    if "no space left" in text:
+        return "disk"
+    if "refusing cpu result" in text:
+        return "cpu-fallback"
+    if any(marker in text for marker in GPU_OOM_MARKERS):
+        return "gpu-oom"
+    if "server container exited" in text:
+        return "server-exited"
+    if "server health timeout" in text:
+        return "server-timeout"
+    if "serve-stream failed" in text:
+        return "client"
+    if "unset variable" in text or "no hf_repo configured" in text or "no snapshot source" in text:
+        return "config"
+    return "other"
+
+
+PUBLIC_URL_HOSTS = ("huggingface.co", "hf-mirror.com", "ghcr.io", "github.com")
+
+
+def public_reason(exc: BaseException) -> str:
+    """One short line that is safe to commit to a public repository.
+
+    Raw errors carry whole docker command lines and server logs, which hold
+    internal mirror addresses, host paths and, potentially, credentials.
+    """
+    if isinstance(exc, subprocess.CalledProcessError):
+        return f"command exited with status {exc.returncode}"
+    lines = [re.sub(r"^\d+\.\d+\.\d+\.\d+\s+", "", line.strip()) for line in str(exc).splitlines()]
+    lines = [line for line in lines if line]
+    text = lines[0] if lines else type(exc).__name__
+    hint = next(
+        (line for line in reversed(lines[1:]) if re.search(r"error|fail|out of memory|unable|not found", line, re.I)),
+        "",
+    )
+    if hint:
+        text = f"{text} | {hint}"
+
+    def url(match: re.Match) -> str:
+        host = match.group(1).lower()
+        return match.group(0) if host in PUBLIC_URL_HOSTS else "<url>"
+
+    text = re.sub(r"https?://([^/\s'\"]+)[^\s'\"]*", url, text)
+    text = re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", "<address>", text)
+    text = re.sub(r"\b(?:hf|ghp|gho|ghs|github_pat)_[A-Za-z0-9_]{8,}", "<redacted>", text)
+    text = re.sub(r"(?i)\b(bearer|basic)\s+\S+", r"\1 <redacted>", text)
+    text = re.sub(r"/(?:home|Users)/[^/\s]+", "/home/<user>", text)
+    return text[:300]
+
+
+def failure_key(item: dict) -> tuple:
+    concurrency = item["concurrency"] if "concurrency" in item else unit_concurrency(item)
+    return (item["model"], item["quant"], item.get("backend", "cuda"), tuple(int(x) for x in concurrency))
+
+
+def write_failure_reports(
+    attempted: list[dict],
+    failed: list[tuple[dict, BaseException, str]],
+    aborted: dict | None = None,
+) -> list[Path]:
+    """Keep data/failures/<run date>/<result host>.json in step with this batch.
+
+    Failed units used to leave no trace outside the job log, so a missing
+    result could not be told apart from a unit that was never planned. A unit
+    tried again replaces its earlier entry (or drops it when it succeeded);
+    entries for units this batch did not touch are kept.
+    """
+    run_date = current_run_date()
+    run_id = os.environ.get("GITHUB_RUN_ID", "")
+    repo_slug = os.environ.get("GITHUB_REPOSITORY", "InferStation/InferStation")
+    server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
+    log_url = f"{server}/{repo_slug}/actions/runs/{run_id}" if run_id else ""
+    hosts = {result_host_of(r) for r in attempted}
+    if aborted:
+        hosts.add(aborted["host"])
+    written = []
+    for host in sorted(hosts):
+        path = FAILURES_DIR / run_date / f"{host}.json"
+        try:
+            previous = json.loads(path.read_text()).get("failures") or []
+        except (OSError, ValueError, AttributeError):
+            previous = []
+        tried = {failure_key(r) for r in attempted if result_host_of(r) == host}
+        failures = [item for item in previous if failure_key(item) not in tried]
+        for run, exc, at in failed:
+            if result_host_of(run) != host:
+                continue
+            failures.append({
+                "model": run["model"],
+                "quant": run["quant"],
+                "backend": run.get("backend", "cuda"),
+                "concurrency": unit_concurrency(run),
+                "kind": failure_kind(exc),
+                "reason": public_reason(exc),
+                "at": at,
+                "log_url": log_url,
+            })
+        abort_here = aborted if aborted and aborted["host"] == host else None
+        if not failures and not abort_here and not path.exists():
+            continue
+        failures.sort(key=lambda item: (item["model"], item["quant"], item["backend"], item["concurrency"]))
+        report = {"schema_version": 0, "run_date": run_date, "host": host, "failures": failures}
+        if abort_here:
+            report["aborted"] = {k: v for k, v in abort_here.items() if k != "host"}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(report, indent=2) + "\n")
+        written.append(path)
+    return written
+
+
+def annotate(level: str, title: str, message: str) -> None:
+    """Surface a line in the GitHub run page; job logs are not readable without signing in."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    text = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"::{level} title={title}::{text}", flush=True)
+
+
+def utc_now() -> str:
+    return datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def git_commit_push(out_paths: Path | list[Path], entry: dict, message: str | None = None) -> None:
     if isinstance(out_paths, Path):
         paths = [out_paths]
     else:
@@ -1936,7 +2316,7 @@ def git_commit_push(out_paths: Path | list[Path], entry: dict) -> None:
         suffix = "" if npl == 1 else f" bs{npl}"
     backend = entry.get("backend", "cuda")
     engine_label = backend if backend in RELEASE_BACKENDS else f"llama.cpp-{backend}"
-    msg = (
+    msg = message or (
         f"bench({entry['host']}): {entry['model']} {entry['quant']}{suffix} {engine_label}"
     )
     sh(
@@ -2125,22 +2505,57 @@ def main() -> int:
         refs[key] = refs.get(key, 0) + 1
 
     failures: list[tuple[dict, str]] = []
+    failed: list[tuple[dict, BaseException, str]] = []
+    attempted: list[dict] = []
+    aborted: dict | None = None
     pending_paths: list[Path] = []
+    unpushed_failures = 0
 
     def flush_pending(entry: dict) -> None:
-        nonlocal pending_paths
+        nonlocal pending_paths, unpushed_failures
         if not pending_paths or args.skip_push:
             return
-        git_commit_push(pending_paths, entry)
+        reports_only = all(FAILURES_DIR in path.parents for path in pending_paths)
+        message = f"bench({result_host_of(entry)}): failure report {current_run_date()}" if reports_only else None
+        git_commit_push(pending_paths, entry, message)
         pending_paths = []
+        unpushed_failures = 0
         if not args.skip_push_site and push_site_script.exists():
             try:
                 sh(str(push_site_script))
             except subprocess.CalledProcessError as e:
                 print(f"[push-site-fail] batch after {entry['model']}:{entry['quant']}: {e}", file=sys.stderr)
 
-    for r in runs:
+    def record_failures() -> None:
+        """Rewrite the failure reports and queue them for the next push."""
+        for path in write_failure_reports(attempted, failed, aborted):
+            if path not in pending_paths:
+                pending_paths.append(path)
+
+    def abort(entry: dict, exc: HostUnusable, not_run: int) -> None:
+        nonlocal aborted
+        aborted = {
+            "host": result_host_of(entry),
+            "kind": failure_kind(exc),
+            "reason": public_reason(exc),
+            "at": utc_now(),
+            "not_run": not_run,
+        }
+        print(f"[abort] {exc}; {not_run} unit(s) not run", file=sys.stderr, flush=True)
+        annotate("error", "bench aborted", f"{aborted['host']}: {aborted['reason']} ({not_run} unit(s) not run)")
+        record_failures()
+
+    try:
+        for host in sorted({r["host"] for r in runs}):
+            preflight_host(dict(HOSTS[host], slug=host))
+    except HostUnusable as e:
+        abort(runs[0], e, len(runs))
+        flush_pending(runs[0])
+        return 3
+
+    for index, r in enumerate(runs):
         print(f"\n=== {r['model']} :: {r['quant']} on {r['host']} ({r.get('backend','cuda')}) ===")
+        attempted.append(r)
         try:
             out_abs_list = run_one_with_retries(r, reg["models"], image_override)
             if not args.skip_push:
@@ -2150,12 +2565,22 @@ def main() -> int:
                     pending_paths.extend(out_abs_list)
                 if len(pending_paths) >= max(args.push_batch_size, 1):
                     flush_pending(r)
-        except subprocess.CalledProcessError as e:
+        except HostUnusable as e:
+            # Anything measured after this point would be on a degraded host; stop the batch.
             print(f"[fail] {r}: {e}", file=sys.stderr)
             failures.append((r, str(e)))
+            failed.append((r, e, utc_now()))
+            abort(r, e, len(runs) - index - 1)
+            break
         except Exception as e:  # noqa: BLE001
             print(f"[fail] {r}: {e}", file=sys.stderr)
             failures.append((r, str(e)))
+            failed.append((r, e, utc_now()))
+            unpushed_failures += 1
+            record_failures()
+            # A run of failures produces no result files; push the report anyway so it survives a crash.
+            if unpushed_failures >= max(args.push_batch_size, 1):
+                flush_pending(r)
         # Decrement and clean up when this is the last reference, regardless
         # of success — a broken quant is worth less than 20+ GB of disk.
         key = (r["host"], r["model"], r["quant"])
@@ -2168,6 +2593,7 @@ def main() -> int:
             except Exception as e:  # noqa: BLE001
                 print(f"[cleanup-fail] {r['model']}:{r['quant']}: {e}", file=sys.stderr)
 
+    record_failures()  # also drops entries of units that succeeded this time
     if pending_paths:
         flush_pending(runs[-1])
 
@@ -2189,8 +2615,20 @@ def main() -> int:
         print(f"\n{len(failures)} failure(s):")
         for r, e in failures:
             print(f"  - {r}: {e}")
-        return 1
-    return 0
+        kinds: dict[str, int] = {}
+        for _, exc, _ in failed:
+            kinds[failure_kind(exc)] = kinds.get(failure_kind(exc), 0) + 1
+        by_kind = ", ".join(f"{kind} {count}" for kind, count in sorted(kinds.items(), key=lambda kv: -kv[1]))
+        hosts = ", ".join(sorted({result_host_of(r) for r in attempted}))
+        annotate(
+            "error",
+            "bench failures",
+            f"{hosts} {current_run_date()}: {len(failed)} of {len(attempted)} unit(s) failed ({by_kind}); "
+            f"details in data/failures/{current_run_date()}/",
+        )
+    if aborted:
+        return 3
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":
