@@ -4,6 +4,54 @@
   "host": "radeon-r9700-sh",
   "failures": [
     {
+      "model": "qwen3.6-35b-a3b",
+      "quant": "BF16",
+      "backend": "vllm-rocm",
+      "concurrency": [
+        1
+      ],
+      "kind": "other",
+      "reason": "GPU list '3,2' (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp=4 GPUs",
+      "at": "2026-12-21T19:01:34Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/50801340643"
+    },
+    {
+      "model": "qwen3.6-35b-a3b",
+      "quant": "BF16",
+      "backend": "vllm-rocm",
+      "concurrency": [
+        4
+      ],
+      "kind": "other",
+      "reason": "GPU list '3,2' (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp=4 GPUs",
+      "at": "2026-12-21T19:01:34Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/50801340643"
+    },
+    {
+      "model": "qwen3.6-35b-a3b",
+      "quant": "BF16",
+      "backend": "vllm-rocm",
+      "concurrency": [
+        16
+      ],
+      "kind": "other",
+      "reason": "GPU list '3,2' (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp=4 GPUs",
+      "at": "2026-12-21T19:01:34Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/50801340643"
+    },
+    {
+      "model": "qwen3.6-35b-a3b",
+      "quant": "BF16",
+      "backend": "vllm-rocm",
+      "concurrency": [
+        32
+      ],
+      "kind": "other",
+      "reason": "GPU list '3,2' (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp=4 GPUs",
+      "at": "2026-12-21T19:01:34Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/50801340643"
+    },
+    {
       "model": "qwen4-35b-a3b",
       "quant": "IQ4R-V4",
       "backend": "radiance",
