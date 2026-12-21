@@ -1,0 +1,22 @@
+{
+  "schema_version": 0,
+  "run_date": "2026-12-19",
+  "host": "dgx-spark-02",
+  "failures": [
+    {
+      "model": "deepseek-v4-flash-0731",
+      "quant": "UD-Q2_K_XL",
+      "backend": "vulkan",
+      "concurrency": [
+        1,
+        4,
+        16,
+        32
+      ],
+      "kind": "server-exited",
+      "reason": "server container exited before health check passed | W common_fit_params: failed to fit params to free device memory: n_gpu_layers already set by user to 999, abort",
+      "at": "2026-12-21T14:58:43Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/50808860351"
+    }
+  ]
+}
