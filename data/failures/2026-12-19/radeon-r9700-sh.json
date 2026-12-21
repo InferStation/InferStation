@@ -1,0 +1,22 @@
+{
+  "schema_version": 0,
+  "run_date": "2026-12-19",
+  "host": "radeon-r9700-sh",
+  "failures": [
+    {
+      "model": "qwen4-35b-a3b",
+      "quant": "IQ4R-V4",
+      "backend": "radiance",
+      "concurrency": [
+        1,
+        4,
+        16,
+        32
+      ],
+      "kind": "download",
+      "reason": "command exited with status 1",
+      "at": "2026-12-21T12:53:34Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/50801340643"
+    }
+  ]
+}
