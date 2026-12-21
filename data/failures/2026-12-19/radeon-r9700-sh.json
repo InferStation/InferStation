@@ -4,6 +4,18 @@
   "host": "radeon-r9700-sh",
   "failures": [
     {
+      "model": "qwen3.6-27b",
+      "quant": "UD-Q6_K_XL",
+      "backend": "rocm",
+      "concurrency": [
+        32
+      ],
+      "kind": "other",
+      "reason": "<urlopen error [Errno 111] Connection refused>",
+      "at": "2026-12-21T22:42:22Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/50801340643"
+    },
+    {
       "model": "qwen3.6-35b-a3b",
       "quant": "BF16",
       "backend": "vllm-rocm",
