@@ -314,7 +314,9 @@ models:
       NVFP4: { format: hf-snapshot, hf_repo: RadixArk/Qwen4-35B-A3B-NVFP4 }
       # Engine-specific builds for the upstream release images (backends radiance / strata).
       # IQ4R-V4 is Radiance's own container from its author; UD-Q4_K_XL is the size Strata recommends.
-      IQ4R-V4: { filename: "qwen4-35b-a3b-iq4r-v4-df2.rad", hf_repo: StillDeadcode/qwen4-35b-a3b-iqr-v4 }
+      # The author re-uploaded every container on 2026-12-15 with a newer draft head and a "-1215"
+      # name; the old names are gone. The bench runs with speculative decoding off, so the draft head is not used.
+      IQ4R-V4: { filename: "qwen4-35b-a3b-iq4r-v4-df2-1215.rad", hf_repo: StillDeadcode/qwen4-35b-a3b-iqr-v4 }
       UD-Q4_K_XL: { filename: "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf", strata: { family: qwen4-35b-a3b, model: UD-Q4_K_XL } }
 
 # `runs` is the queue.
