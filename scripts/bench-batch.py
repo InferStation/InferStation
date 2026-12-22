@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import datetime
+import grp
 import http.client
 import json
 import os
@@ -633,6 +634,22 @@ def select_gpu_devices(host: str, tp: int) -> list[str] | None:
     if len(device_ids) < tp:
         raise ValueError(f"GPU list {gpu_devices!r} (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp={tp} GPUs")
     return device_ids[:tp]
+
+
+def numeric_groups(docker_extra: str) -> str:
+    """Replace `--group-add NAME` with the host's group number.
+
+    Docker looks a name up in the image's /etc/group. The Radiance image has no such file, so
+    `--group-add video` fails there ("Unable to find group video"); a number needs no lookup.
+    A name the host does not know is left for Docker to report.
+    """
+    def number(match: re.Match) -> str:
+        try:
+            return f"--group-add {grp.getgrnam(match.group(1)).gr_gid}"
+        except KeyError:
+            return match.group(0)
+
+    return re.sub(r"--group-add ([A-Za-z_][\w-]*)", number, docker_extra)
 
 
 def apply_gpu_device(docker_extra: str, host: str = "", tp: int = 1) -> str:
@@ -1867,7 +1884,9 @@ def run_one_release(entry: dict, models: dict, image_override: str | None) -> li
         f"{os.getpid()}-{port}"
     )
     run_args, cmd_text = release_server_command(entry, qdef, backend, port=port, model_fn=real_fn, tp=tp)
-    docker_extra = apply_gpu_device(entry.get("docker_extra") or bcfg["docker_extra"], host_slug, tp)
+    docker_extra = numeric_groups(
+        apply_gpu_device(entry.get("docker_extra") or bcfg["docker_extra"], host_slug, tp)
+    )
     # Radiance takes its command after the image; Strata runs its own entrypoint from env.
     tail = f" -c {shlex.quote(shlex.split(cmd_text)[2])}" if backend == "radiance" else ""
     base_url = f"http://127.0.0.1:{port}"

@@ -108,6 +108,54 @@ class ServerCommandTests(unittest.TestCase):
             bench_batch.release_server_command({}, {}, "strata", port=1, model_fn="x", tp=1)
 
 
+class LaunchGroupTests(unittest.TestCase):
+    """The Radiance image has no /etc/group, so Docker cannot look up `video` there."""
+
+    @staticmethod
+    def host_group(name):
+        if name != "video":
+            raise KeyError(name)
+        return mock.Mock(gr_gid=44)
+
+    def test_group_names_become_the_hosts_numbers(self):
+        with mock.patch.object(bench_batch.grp, "getgrnam", side_effect=self.host_group):
+            self.assertEqual(
+                bench_batch.numeric_groups("--device=/dev/kfd --group-add video --init"),
+                "--device=/dev/kfd --group-add 44 --init",
+            )
+            self.assertEqual(bench_batch.numeric_groups("--group-add 992"), "--group-add 992")
+            self.assertEqual(bench_batch.numeric_groups("--group-add nosuch"), "--group-add nosuch")
+
+    def test_release_containers_start_with_numeric_groups(self):
+        commands = []
+
+        def sh(command, **kwargs):
+            commands.append(command)
+            return ""
+
+        stop = RuntimeError("stop after the launch")
+        with mock.patch.object(bench_batch.grp, "getgrnam", side_effect=self.host_group), \
+                mock.patch.object(bench_batch, "sh", side_effect=sh), \
+                mock.patch.object(bench_batch, "apply_gpu_device", side_effect=lambda extra, host, tp: extra), \
+                mock.patch.object(bench_batch, "require_idle_gpus"), \
+                mock.patch.object(bench_batch, "ensure_model", return_value="/models-root/m"), \
+                mock.patch.object(bench_batch, "host_readlink", side_effect=lambda path: path), \
+                mock.patch.object(bench_batch, "ensure_image", return_value="1.0"), \
+                mock.patch.object(bench_batch, "image_digest", return_value="sha256:x"), \
+                mock.patch.object(bench_batch, "wait_generation", side_effect=stop), \
+                mock.patch.object(bench_batch.subprocess, "run", return_value=mock.Mock(stdout="", stderr="")), \
+                mock.patch.object(bench_batch, "remove_container"):
+            for run in release_runs():
+                commands.clear()
+                with self.assertRaises(RuntimeError) as raised:
+                    bench_batch.run_one_release(run, REGISTRY["models"], None)
+                self.assertIs(raised.exception, stop)
+                launch = [c for c in commands if " run -d " in c]
+                self.assertEqual(len(launch), 1)
+                self.assertIn("--group-add 44 ", launch[0])
+                self.assertNotIn("--group-add video", launch[0])
+
+
 class ReleaseSkipTests(unittest.TestCase):
     ENTRY = {"host": "ryzen-ai-max-395-03", "model": "qwen4-35b-a3b", "quant": "IQ4R-V4",
              "backend": "radiance", "npls": [1, 4]}
