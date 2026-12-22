@@ -2580,7 +2580,11 @@ def main() -> int:
             record_failures()
             # A run of failures produces no result files; push the report anyway so it survives a crash.
             if unpushed_failures >= max(args.push_batch_size, 1):
-                flush_pending(r)
+                try:
+                    flush_pending(r)
+                except Exception as push_error:  # noqa: BLE001 - a failed push must not end the batch
+                    print(f"[push-fail] failure report after {r['model']}:{r['quant']}: {push_error}", file=sys.stderr)
+                    unpushed_failures = 0  # the paths stay pending; try again after the next batch of failures
         # Decrement and clean up when this is the last reference, regardless
         # of success — a broken quant is worth less than 20+ GB of disk.
         key = (r["host"], r["model"], r["quant"])
@@ -2594,8 +2598,14 @@ def main() -> int:
                 print(f"[cleanup-fail] {r['model']}:{r['quant']}: {e}", file=sys.stderr)
 
     record_failures()  # also drops entries of units that succeeded this time
+    push_failed = False
     if pending_paths:
-        flush_pending(runs[-1])
+        try:
+            flush_pending(runs[-1])
+        except Exception as push_error:  # noqa: BLE001 - still clean up and report below
+            push_failed = True
+            print(f"[push-fail] final push of {len(pending_paths)} file(s): {push_error}", file=sys.stderr)
+            annotate("error", "bench push failed", f"{len(pending_paths)} result/report file(s) were not pushed: {public_reason(push_error)}")
 
     if args.cleanup_all_models and not args.keep_models:
         cleaned_hosts = set()
@@ -2622,7 +2632,7 @@ def main() -> int:
         hosts = ", ".join(sorted({result_host_of(r) for r in attempted}))
         annotate(
             "error",
-            "bench failures",
+            "bench failuror push_failed es",
             f"{hosts} {current_run_date()}: {len(failed)} of {len(attempted)} unit(s) failed ({by_kind}); "
             f"details in data/failures/{current_run_date()}/",
         )

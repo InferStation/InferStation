@@ -629,13 +629,15 @@ class BatchAbortTests(unittest.TestCase):
         for q in ("Q2", "Q4", "Q8")
     ]
 
-    def run_main(self, outcomes, preflight=None):
+    def run_main(self, outcomes, preflight=None, argv_override=False):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         registry = {"runs": self.RUNS, "models": {"m": {"quants": {}}}}
         unit = mock.Mock(side_effect=outcomes)
-        patches = [
+        patches = [] if argv_override else [
             mock.patch.object(sys, "argv", ["bench-batch.py", "--skip-push", "--skip-push-site", "--keep-models"]),
+        ]
+        patches += [
             mock.patch.dict(bench_batch.os.environ, {"BENCH_RUN_DATE": "2026-12-19", "GITHUB_ACTIONS": ""}),
             mock.patch.object(bench_batch.yaml, "safe_load", return_value=registry),
             mock.patch.object(bench_batch, "expand_weekly_runs", side_effect=lambda runs: list(runs)),
@@ -666,6 +668,21 @@ class BatchAbortTests(unittest.TestCase):
         self.assertEqual(unit.call_count, 3)
         self.assertEqual([(f["quant"], f["kind"]) for f in report["failures"]], [("Q4", "gpu-busy")])
         self.assertNotIn("aborted", report)
+
+    def test_failed_push_of_the_failure_report_does_not_end_the_batch(self):
+        busy = bench_batch.GpuBusy("GPU in use by another process")
+        pushes = []
+
+        def push(paths, entry, message=None):
+            pushes.append(message)
+            raise RuntimeError("failed to push benchmark result after 6 attempts: git pull --rebase rc=1")
+
+        with mock.patch.object(sys, "argv", ["bench-batch.py", "--push-batch-size=1", "--skip-push-site", "--keep-models"]), \
+                mock.patch.object(bench_batch, "git_commit_push", side_effect=push):
+            code, unit, report = self.run_main([busy, busy, [Path("r.json")]], argv_override=True)
+        self.assertEqual(unit.call_count, 3)  # all units ran although every push failed
+        self.assertEqual(code, 1)
+        self.assertTrue(pushes)
 
     def test_failed_preflight_runs_nothing(self):
         code, unit, report = self.run_main([], preflight=bench_batch.HostUnusable("only 3 GiB free for models"))

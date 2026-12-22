@@ -90,6 +90,17 @@ class WorkflowMatrixTests(unittest.TestCase):
             step["run"],
         )
 
+    def test_bench_runs_from_the_current_tip_of_main(self):
+        step = next(
+            step for step in self.workflow["jobs"]["bench"]["steps"]
+            if step.get("name") == "Run bench-batch directly"
+        )
+        script = step["run"]
+        fetch = script.index("git fetch --depth=1 origin main")
+        reset = script.index("git reset --hard FETCH_HEAD")
+        self.assertLess(fetch, reset)
+        self.assertLess(reset, script.index("scripts/run-all.sh"))
+
     def test_default_request_timeout_is_one_hour(self):
         inputs = self.workflow[True]["workflow_dispatch"]["inputs"]
         self.assertEqual(inputs["request_timeout"]["default"], "3600")

@@ -217,6 +217,11 @@ jobs:
           git fetch --depth=1 origin main
           git push --dry-run origin FETCH_HEAD:refs/heads/main
           echo "durable Git write authentication verified"
+          # Run from the current tip of main, not the commit this job was queued with: results pushed
+          # by other runs in the meantime decide what --resume-existing skips. (After the shallow fetch
+          # above, run-all.sh's `git pull --ff-only` cannot fast-forward, so a run queued behind another
+          # one used to measure again everything the first had done and then fail to push it.)
+          git reset --hard FETCH_HEAD
           if [[ -z "$BENCH_RUN_DATE" ]]; then
             export BENCH_RUN_DATE="$(date -u +%F)"
           fi
