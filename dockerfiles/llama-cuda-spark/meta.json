@@ -4,7 +4,7 @@
   "backend": "llama.cpp",
   "platform": "linux/arm64",
   "gpu_arch": "sm_121",
-  "source_image": "ghcr.io/ggml-org/llama.cpp:server-cuda",
+  "source_image": "ghcr.io/ggml-org/llama.cpp:server-cuda13",
   "mirror_host": "local",
   "build_host": "spark1",
   "registry": "ghcr.io/inferstation/llama-cuda-spark",
@@ -17,7 +17,7 @@
     "CUDA_ARCH": "121"
   },
   "expected_size_mb": 2500,
-  "description": "llama.cpp built natively for NVIDIA DGX Spark (GB10, sm_121) on aarch64.",
+  "description": "Weekly mirror of upstream llama.cpp server-cuda13 (arm64, CUDA 13, includes sm_121 code) for NVIDIA DGX Spark (GB10). The Dockerfile here is only for local source builds.",
   "model_tools": true,
   "package_host": "spark1"
 }

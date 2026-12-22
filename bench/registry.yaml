@@ -1010,12 +1010,10 @@ runs:
   # ---- 2026-12 Qwen4-35B-A3B ----
   # llama.cpp UD-Q4_K_M expands to every weekly host; Q8_0 (~37 GB) only to the
   # 128 GB unified-memory boxes. vLLM uses the official Qwen4 image (the weekly
-  # vllm-cuda-spark build predates Qwen4) and runs on Spark only. Spark CUDA llama.cpp
-  # pins the InferStation nightly-20261204 build (llama.cpp 1579b0254): the host default
-  # ghcr.io/ggml-org/llama.cpp:full-cuda is a cached July image without Qwen4.
-  - { host: dgx-spark-01, model: qwen4-35b-a3b, quant: UD-Q4_K_M, npls: [1, 4, 16, 32], image: "ghcr.io/inferstation/llama-cuda-spark:nightly-20261204@sha256:1f6614fdf5ef40638b23cff4087afcbbd052e561c3050d26dbf665dfae60abc5" }
+  # vllm-cuda-spark build predates Qwen4) and runs on Spark only.
+  - { host: dgx-spark-01, model: qwen4-35b-a3b, quant: UD-Q4_K_M, npls: [1, 4, 16, 32] }
   - { host: dgx-spark-01, model: qwen4-35b-a3b, quant: UD-Q4_K_M, backend: vulkan, npls: [1, 4, 16, 32] }
-  - { host: dgx-spark-01, model: qwen4-35b-a3b, quant: Q8_0, npls: [1, 4, 16, 32], weekly_hosts: [ryzen-ai-max-395-03], image: "ghcr.io/inferstation/llama-cuda-spark:nightly-20261204@sha256:1f6614fdf5ef40638b23cff4087afcbbd052e561c3050d26dbf665dfae60abc5" }
+  - { host: dgx-spark-01, model: qwen4-35b-a3b, quant: Q8_0, npls: [1, 4, 16, 32], weekly_hosts: [ryzen-ai-max-395-03] }
   - { host: dgx-spark-01, model: qwen4-35b-a3b, quant: Q8_0, backend: vulkan, npls: [1, 4, 16, 32], weekly_hosts: [ryzen-ai-max-395-03] }
   - { host: dgx-spark-01, model: qwen4-35b-a3b, quant: FP8, backend: vllm, npls: [1, 4, 16, 32], weekly_hosts: [], gpu_memory_utilization: 0.7, image: "vllm/vllm-openai@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286" }
   - { host: dgx-spark-01, model: qwen4-35b-a3b, quant: NVFP4, backend: vllm, npls: [1, 4, 16, 32], weekly_hosts: [], gpu_memory_utilization: 0.7, image: "vllm/vllm-openai@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286" }

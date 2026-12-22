@@ -25,10 +25,10 @@
 # <release>-<arch> tags are permanent (prune.sh only touches nightly-* tags), so
 # every release stays pullable forever; nightly-* keeps a 7-day rolling window.
 #
-# Usage:  ./daily.sh spark | spark-vllm | halo | nv4090 | r9700 | radeon-base | halo-base | halo-vllm
+# Usage:  ./daily.sh spark | spark-vllm | spark-llama-cuda | halo | nv4090 | r9700 | radeon-base | halo-base | halo-vllm
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TRACK="${1:?usage: daily.sh spark|spark-vllm|halo|nv4090|r9700|radeon-base|halo-base|halo-vllm}"
+TRACK="${1:?usage: daily.sh spark|spark-vllm|spark-llama-cuda|halo|nv4090|r9700|radeon-base|halo-base|halo-vllm}"
 
 # Trigger mode: nightly (scheduled cron) vs manual (workflow_dispatch).
 # CI passes TRIGGER=${{ github.event_name }} (schedule | workflow_dispatch).
@@ -60,6 +60,11 @@ HARBOR_PASS="${HARBOR_PASS:-}"
 PROJECT="inferstation"
 LLAMA_REPO="https://github.com/ggml-org/llama.cpp"
 VLLM_REPO="https://github.com/vllm-project/vllm"
+# llama.cpp for DGX Spark comes from upstream's CUDA 13 image. Their default CUDA 12 image
+# (server-cuda) has no GB10 (sm_121) code, so the driver compiles generic code at load time.
+# Same commit on the same DGX Spark, 2026-12-22: the CUDA 13 image is 7-14% faster for one
+# request and about twice as fast with 16 concurrent requests.
+SPARK_LLAMA_CUDA_IMAGE="ghcr.io/ggml-org/llama.cpp:server-cuda13"
 
 # --- resolve latest upstream release over git protocol (avoids GitHub REST rate
 #     limits on the shared corp egress IP) -------------------------------------
@@ -562,13 +567,16 @@ case "$TRACK" in
   spark)
     # NVIDIA images now MIRROR upstream official (verified to run on GB10/sm121),
     # so cicd (x86) produces the arm64 image via `docker pull --platform`.
-    run_one llama-cuda-spark   mirror_pkg llama-cuda-spark ghcr.io/ggml-org/llama.cpp:server-cuda &
+    run_one llama-cuda-spark   mirror_pkg llama-cuda-spark "$SPARK_LLAMA_CUDA_IMAGE" &
     INFERSTATION_FORCE_LOCAL_BUILD=0 run_one vllm-cuda-spark mirror_pkg vllm-cuda-spark vllm/vllm-openai:latest &
     run_one llama-vulkan-spark mirror_pkg llama-vulkan-spark &
     wait
     ;;
   spark-vllm)
     INFERSTATION_FORCE_LOCAL_BUILD=0 run_one vllm-cuda-spark mirror_pkg vllm-cuda-spark vllm/vllm-openai:latest
+    ;;
+  spark-llama-cuda)
+    run_one llama-cuda-spark mirror_pkg llama-cuda-spark "$SPARK_LLAMA_CUDA_IMAGE"
     ;;
   halo)
     run_one llama-rocm-halo       build_pkg       llama-rocm-halo    llama gfx1151 &
@@ -603,7 +611,7 @@ case "$TRACK" in
     wait
     ;;
   *)
-    echo "unknown track: $TRACK (expected spark|spark-vllm|halo|nv4090|r9700|radeon-base|halo-base|halo-vllm)" >&2; exit 1 ;;
+    echo "unknown track: $TRACK (expected spark|spark-vllm|spark-llama-cuda|halo|nv4090|r9700|radeon-base|halo-base|halo-vllm)" >&2; exit 1 ;;
 esac
 
 echo

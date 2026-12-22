@@ -84,6 +84,20 @@ Strix Halo vLLM daily-test numbers are therefore the AMD-optimized-kernel
 numbers, not vanilla upstream vLLM.** DGX Spark vLLM uses the CUDA build
 (`vllm-cuda-spark`). llama.cpp uses the HIP / Vulkan / CUDA builds per host.
 
+**llama.cpp CUDA image change, 2026-12-22.** DGX Spark and RTX 4090 now run our
+weekly mirrors of upstream's `server` images, like the other backends:
+`llama-cuda-spark` (upstream's CUDA 13 build) and `llama-cuda-4090` (upstream's
+CUDA 12 build). Since 2026-07-05 both hosts had kept using whichever copy of
+upstream's `full-cuda` tag was already on disk: a July 2026 build on DGX Spark
+(Qwen4 used a 2026-12-04 build) and, from 2026-10-31, an October 2026 build on
+RTX 4090. CUDA results therefore step up here without any hardware change. In
+same-host comparisons the RTX 4090 gained 16% (median of 16 units). DGX Spark
+gained most with concurrent requests: upstream's CUDA 12 image has no GB10
+(`sm_121`) code, and with 16 concurrent requests the CUDA 13 build of the same
+commit was 1.9 to 2.0 times as fast on three models of 9B and larger. Models the
+old images could not load were filled in with the new images under run date
+2026-12-19. Each record's `image_digest` tells which image it used.
+
 ## Usability tag
 
 Each row carries a usability hint: ✅ usable, ⚠️ runs but slow / fragile,

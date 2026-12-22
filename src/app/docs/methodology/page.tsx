@@ -133,6 +133,16 @@ export default function Methodology() {
         AMD-optimized-kernel numbers, not vanilla upstream vLLM.</strong> DGX Spark vLLM uses
         the CUDA build; llama.cpp uses the HIP / Vulkan / CUDA builds per host.
       </p>
+      <p>
+        <strong>llama.cpp CUDA image change, 2026-12-22.</strong> DGX Spark and RTX 4090 now run our
+        weekly mirrors of upstream&apos;s images (<code>llama-cuda-spark</code>, CUDA 13;{" "}
+        <code>llama-cuda-4090</code>, CUDA 12). Since 2026-07-05 both had kept using an old copy of
+        upstream&apos;s <code>full-cuda</code>: July 2026 on DGX Spark (Qwen4: 2026-12-04) and, from
+        2026-10-31, October 2026 on RTX 4090. CUDA results step up here without any hardware
+        change, most of all on DGX Spark with concurrent requests, because the old image had no
+        GB10 (sm_121) code. Models the old images could not load were filled in with the new images
+        under run date 2026-12-19. Each record&apos;s image digest tells which image it used.
+      </p>
 
       <h2>Usability tag</h2>
       <p>

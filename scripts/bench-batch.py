@@ -229,8 +229,9 @@ HOSTS = {
         "form": "apu_minipc",
         "models_root": "/opt/inferstation/models",
         "backends": {
-            # The upstream full image is multi-arch and includes llama-server.
-            "cuda":   "ghcr.io/ggml-org/llama.cpp:full-cuda",
+            # Weekly mirror of upstream's CUDA 13 server image (dockerfiles/daily.sh, spark track).
+            # Upstream's CUDA 12 image has no GB10 (sm_121) code and is much slower here.
+            "cuda":   f"{GHCR_REGISTRY}/llama-cuda-spark:latest",
             "vulkan": f"{GHCR_REGISTRY}/llama-vulkan-spark:latest",
             "vllm":   f"{GHCR_REGISTRY}/vllm-cuda-spark:latest",
         },
@@ -258,9 +259,9 @@ HOSTS = {
         "form": "workstation",
         "models_root": "/dc/inferstation-models",
         "backends": {
-            # The upstream full image includes llama-server and works across
-            # the dual-4090 workstation.
-            "cuda": "ghcr.io/ggml-org/llama.cpp:full-cuda",
+            # Weekly mirror of upstream's CUDA 12 server image, which has sm_89 code. The CUDA 13
+            # image declares driver requirements that this host's 590.48 driver does not meet.
+            "cuda": f"{GHCR_REGISTRY}/llama-cuda-4090:latest",
             "vulkan": f"{GHCR_REGISTRY}/llama-vulkan-4090:latest",
             "vllm": f"{GHCR_REGISTRY}/vllm-cuda-4090:latest",
         },

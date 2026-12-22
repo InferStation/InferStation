@@ -42,6 +42,7 @@ on:
           - r9700
           - spark
           - spark-vllm
+          - spark-llama-cuda
       nightly_date:
         description: 'Optional Spark recovery date (YYYYMMDD); publishes nightly-* and latest'
         type: string
@@ -222,7 +223,7 @@ jobs:
   # manifest, then a native Spark runner adds the shared HF + ModelScope tools.
   build-spark:
     needs: [prepare]
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.tracks == 'all' || inputs.tracks == 'spark' || inputs.tracks == 'spark-vllm' }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.tracks == 'all' || inputs.tracks == 'spark' || inputs.tracks == 'spark-vllm' || inputs.tracks == 'spark-llama-cuda' }}
     runs-on: [self-hosted, cicd]
     steps:
       - uses: actions/checkout@v4
@@ -239,8 +240,8 @@ jobs:
         run: |
           set -e
           chmod +x build.sh daily.sh prune.sh
-          if [[ "$TRIGGER" == "workflow_dispatch" && "$TRACKS" == "spark-vllm" ]]; then
-            ./daily.sh spark-vllm
+          if [[ "$TRIGGER" == "workflow_dispatch" && "$TRACKS" == spark-* ]]; then
+            ./daily.sh "$TRACKS"   # one Spark image only: spark-vllm or spark-llama-cuda
           else
             ./daily.sh spark
           fi
@@ -285,8 +286,9 @@ jobs:
             test "${{ needs.build-spark.result }}" == "success"
             case "${{ inputs.tracks }}" in
               spark-vllm) repos=(vllm-cuda-spark) ;;
+              spark-llama-cuda) repos=(llama-cuda-spark) ;;
               spark) repos=(llama-cuda-spark vllm-cuda-spark llama-vulkan-spark) ;;
-              *) echo "nightly_date recovery is supported only for spark or spark-vllm" >&2; exit 1 ;;
+              *) echo "nightly_date recovery is supported only for spark, spark-vllm or spark-llama-cuda" >&2; exit 1 ;;
             esac
           else
             test "${{ needs.build-radeon-base.result }}" == "success"

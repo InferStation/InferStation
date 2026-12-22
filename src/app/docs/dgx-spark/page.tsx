@@ -24,7 +24,7 @@ const WHITEPAPER: [string, string][] = [
 ];
 
 const ENGINES: { name: string; backend: string; note: string }[] = [
-  { name: "llama.cpp", backend: "CUDA", note: "-DGGML_CUDA=ON, sm_121. Built natively for aarch64 / GB10." },
+  { name: "llama.cpp", backend: "CUDA", note: "llama-cuda-spark image: weekly mirror of upstream's CUDA 13 build, which includes sm_121 code. Weekly results from 2026-07-05 to 2026-12-19 used upstream CUDA 12 builds without it and are much slower with concurrent requests; see Methodology." },
   { name: "llama.cpp", backend: "Vulkan", note: "-DGGML_VULKAN=ON via nvidia_icd. Vendor-neutral baseline." },
   { name: "vLLM", backend: "CUDA", note: "vllm-cuda-spark image. Use --attention-backend TRITON_ATTN (prebuilt flash-attn PTX is incompatible with driver 580); official FP8 weights (SM121 has no INT8 W8A8 kernel)." },
 ];
