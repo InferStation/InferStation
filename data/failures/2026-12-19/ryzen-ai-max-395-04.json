@@ -2,21 +2,5 @@
   "schema_version": 0,
   "run_date": "2026-12-19",
   "host": "ryzen-ai-max-395-04",
-  "failures": [
-    {
-      "model": "qwen4-35b-a3b",
-      "quant": "IQ4R-V4",
-      "backend": "radiance",
-      "concurrency": [
-        1,
-        4,
-        16,
-        32
-      ],
-      "kind": "command",
-      "reason": "command exited with status 125",
-      "at": "2026-12-21T13:36:26Z",
-      "log_url": "https://github.com/InferStation/InferStation/actions/runs/50807025313"
-    }
-  ]
+  "failures": []
 }
