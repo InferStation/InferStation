@@ -143,6 +143,17 @@ export default function Methodology() {
         GB10 (sm_121) code. Models the old images could not load were filled in with the new images
         under run date 2026-12-19. Each record&apos;s image digest tells which image it used.
       </p>
+      <p>
+        <strong>R9700 llama.cpp ROCm start command change, 2026-12-24.</strong> The R9700 host has
+        eight NUMA nodes, and its kernel moves a process&apos;s memory between them on its own
+        (automatic NUMA balancing). For every move the GPU driver pauses the process&apos;s GPU
+        work; how much time that took differed from run to run, mostly with 16 and 32 concurrent
+        requests. The llama.cpp ROCm server on this host now starts with an explicit memory policy,
+        which the kernel leaves alone. R9700 llama.cpp ROCm results step up here and vary less,
+        without any hardware change. Run date 2026-12-19 holds both kinds: some levels were measured
+        again with the new command. Each record&apos;s command tells which one it used (the new one
+        contains <code>set_mempolicy</code>).
+      </p>
 
       <h2>Usability tag</h2>
       <p>

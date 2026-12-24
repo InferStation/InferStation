@@ -591,6 +591,18 @@ MULTI_GPU_HOSTS = {"rtx-4090-sh": 44, "radeon-r9700-sh": 28, "radeon-w7900d": 44
 # Default GPUs (amd-smi / nvidia-smi index) per shared host; BENCH_GPU_DEVICE overrides.
 # R9700：amd-smi 3、2 即总线 63、43（ROCm 0、1），11-22 其余 6 张都被别人的容器指定或占用。
 GPU_POOLS = {"radeon-r9700-sh": "3,2"}
+# The R9700 host has eight NUMA nodes and kernel.numa_balancing=1: the kernel moves the server's memory between
+# the nodes, and the amdgpu compute driver stops the process's GPU queues for every move. That took more than half
+# of the throughput in some runs with 16 or 32 concurrent requests, at random, also with nobody else on the host.
+# The kernel leaves memory with an explicit policy alone, so bind the server to all nodes; pages still go to the
+# nearest node first, as by default. 238 is set_mempolicy on x86-64, 2 is MPOL_BIND. perl is part of every Ubuntu
+# image, numactl is not. Docker's default seccomp profile blocks the call; the unit then fails instead of being
+# measured the old way.
+NUMA_BIND_ALL = {("radeon-r9700-sh", "rocm")}
+NUMA_BIND_ALL_EXEC = (
+    """perl -e '$m = pack("Q", ~0); syscall(238, 2, $m, 65) == 0 or die "set_mempolicy: $!\\n"; """
+    """exec @ARGV or die "exec: $!\\n"' """
+)
 _RENDER_NODES: list[str] | None = None
 
 
@@ -2022,7 +2034,8 @@ def run_one(entry: dict, models: dict, image_override: str | None) -> list[Path]
             "for p in /app/llama-server /usr/local/bin/llama-server /usr/bin/llama-server /opt/llama.cpp/llama-server; do "
             "[ -x \"$p\" ] && server_bin=\"$p\" && break; done; fi; "
             "[ -n \"$server_bin\" ] || { echo 'llama-server not found' >&2; exit 127; }; "
-            f"exec \"$server_bin\" -m /models/{shlex.quote(real_fn)} -ngl 999 "
+            f"exec {NUMA_BIND_ALL_EXEC if (host_slug, backend) in NUMA_BIND_ALL else ''}"
+            f"\"$server_bin\" -m /models/{shlex.quote(real_fn)} -ngl 999 "
             f"--host 0.0.0.0 --port {port} --alias {shlex.quote(model_name)} "
             f"-c {ctx_size} -np {max_npl} -fa on -cb --no-webui"
             f"{' -sm none' if tp == 1 else ''}"

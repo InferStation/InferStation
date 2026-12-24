@@ -98,6 +98,17 @@ commit was 1.9 to 2.0 times as fast on three models of 9B and larger. Models the
 old images could not load were filled in with the new images under run date
 2026-12-19. Each record's `image_digest` tells which image it used.
 
+**R9700 llama.cpp ROCm start command change, 2026-12-24.** The R9700 host has two
+CPU sockets with eight NUMA nodes, and its kernel moves a process's memory between
+the nodes on its own (automatic NUMA balancing). For every move the GPU driver
+pauses the process's GPU work. How much time that took differed from run to run,
+mostly with 16 and 32 concurrent requests. The llama.cpp ROCm server on this host
+now starts with an explicit memory policy (bound to all nodes), which the kernel
+leaves alone. R9700 llama.cpp ROCm results therefore step up here and vary less,
+without any hardware change. Run date 2026-12-19 holds both kinds: some levels were
+measured again with the new command. Each record's `command` tells which one it used
+(the new one contains `set_mempolicy`).
+
 ## Usability tag
 
 Each row carries a usability hint: ✅ usable, ⚠️ runs but slow / fragile,

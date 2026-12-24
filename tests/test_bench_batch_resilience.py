@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import platform
 import shlex
 import socket
 import subprocess
@@ -331,6 +332,33 @@ class LlamaGpuGrowthTests(unittest.TestCase):
             self.addCleanup(p.stop)
         bench_batch.run_one(entry or dict(self.ENTRY), {"m": {}}, None)
         return launches, records
+
+    def test_only_the_r9700_rocm_server_gets_a_numa_policy(self):
+        launches, _ = self.run_unit([])
+        self.assertIn("--security-opt seccomp=unconfined", launches[0])  # or Docker blocks set_mempolicy
+        inner = shlex.split(launches[0])[-1]
+        self.assertIn(f'exec {bench_batch.NUMA_BIND_ALL_EXEC}"$server_bin" -m /models/m-Q8_0.gguf', inner)
+        for entry in (
+            dict(self.ENTRY, backend="vulkan"),
+            dict(self.ENTRY, host="ryzen-ai-max-395-03"),
+        ):
+            launches, _ = self.run_unit([], entry=entry)
+            self.assertIn('exec "$server_bin" -m /models/m-Q8_0.gguf', shlex.split(launches[0])[-1])
+
+    @unittest.skipUnless(sys.platform == "linux" and platform.machine() == "x86_64", "x86-64 system call number")
+    def test_numa_policy_is_set_and_arguments_pass_through(self):
+        def run(program):
+            return subprocess.run(
+                ["bash", "-c", f"exec {bench_batch.NUMA_BIND_ALL_EXEC}{program}"], capture_output=True, text=True
+            )
+
+        maps = run("cat /proc/self/numa_maps")
+        if maps.stderr in ("set_mempolicy: Operation not permitted\n", "set_mempolicy: Function not implemented\n"):
+            self.skipTest(maps.stderr.strip())
+        self.assertEqual(maps.returncode, 0, maps.stderr)
+        self.assertEqual({line.split()[1].split(":")[0] for line in maps.stdout.splitlines()}, {"bind"})
+        self.assertEqual(run("printf '[%s]' -m '/models/a b.gguf' -e").stdout, "[-m][/models/a b.gguf][-e]")
+        self.assertNotEqual(run("/no/such/file").returncode, 0)
 
     def test_kv_cache_oom_on_one_gpu_retries_on_two(self):
         oom = RuntimeError(
