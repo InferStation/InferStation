@@ -106,10 +106,10 @@
       "concurrency": [
         32
       ],
-      "kind": "gpu-oom",
-      "reason": "server container exited before health check passed | E srv  server_run_i: exiting due to model loading error",
-      "at": "2026-12-24T17:19:04Z",
-      "log_url": "https://github.com/InferStation/InferStation/actions/runs/51591109134"
+      "kind": "other",
+      "reason": "<urlopen error [Errno 111] Connection refused>",
+      "at": "2026-12-24T19:34:14Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/51649184230"
     },
     {
       "model": "qwen3.6-35b-a3b",
