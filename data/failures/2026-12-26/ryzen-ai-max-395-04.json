@@ -1,0 +1,22 @@
+{
+  "schema_version": 0,
+  "run_date": "2026-12-26",
+  "host": "ryzen-ai-max-395-04",
+  "failures": [
+    {
+      "model": "qwen4-35b-a3b",
+      "quant": "IQ4R-V4",
+      "backend": "radiance",
+      "concurrency": [
+        1,
+        4,
+        16,
+        32
+      ],
+      "kind": "server-exited",
+      "reason": "server container exited before health check passed | E model inferstation-bench: not loaded: startup failed with shape this kernel does not serve (see the log)",
+      "at": "2026-12-26T03:15:33Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/51885941298"
+    }
+  ]
+}
