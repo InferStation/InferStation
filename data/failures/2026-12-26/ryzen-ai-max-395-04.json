@@ -4,6 +4,30 @@
   "host": "ryzen-ai-max-395-04",
   "failures": [
     {
+      "model": "qwen3.6-35b-a3b",
+      "quant": "BF16",
+      "backend": "vllm-rocm",
+      "concurrency": [
+        1
+      ],
+      "kind": "gpu-oom",
+      "reason": "server container exited before health check passed | RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {}",
+      "at": "2026-12-26T11:12:14Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/51885941298"
+    },
+    {
+      "model": "qwen3.6-35b-a3b",
+      "quant": "BF16",
+      "backend": "vllm-rocm",
+      "concurrency": [
+        16
+      ],
+      "kind": "gpu-oom",
+      "reason": "server container exited before health check passed | RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {'EngineCore': 1}",
+      "at": "2026-12-26T11:15:18Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/51885941298"
+    },
+    {
       "model": "qwen4-35b-a3b",
       "quant": "IQ4R-V4",
       "backend": "radiance",
