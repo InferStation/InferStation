@@ -1,0 +1,19 @@
+{
+  "schema_version": 0,
+  "run_date": "2026-12-26",
+  "host": "radeon-r9700-sh",
+  "failures": [
+    {
+      "model": "qwen3.6-35b-a3b",
+      "quant": "UD-Q4_K_M",
+      "backend": "rocm",
+      "concurrency": [
+        1
+      ],
+      "kind": "gpu-oom",
+      "reason": "server container exited before health check passed | E srv  server_run_i: exiting due to model loading error",
+      "at": "2026-12-26T12:06:00Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/51917912102"
+    }
+  ]
+}
