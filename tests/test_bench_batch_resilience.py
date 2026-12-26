@@ -136,7 +136,7 @@ class RetryTests(unittest.TestCase):
         vulkan = "--device=/dev/dri --group-add video"
         with mock.patch.dict(bench_batch.os.environ, {"BENCH_GPU_DEVICE": ""}), \
                 mock.patch.object(bench_batch, "host_render_nodes", return_value=self.RENDER):
-            for tp, nodes in ((1, (128,)), (2, (128, 129))):
+            for tp, nodes in ((1, (129,)), (2, (129, 131))):
                 want = " ".join(f"--device=/dev/dri/renderD{n}" for n in nodes)
                 r = bench_batch.apply_gpu_device(rocm, "radeon-r9700-sh", tp)
                 self.assertEqual(r, f"--device=/dev/kfd {want} --group-add video")
@@ -368,9 +368,9 @@ class LlamaGpuGrowthTests(unittest.TestCase):
         )
         launches, records = self.run_unit([oom])
         self.assertEqual(len(launches), 2)
-        self.assertIn("--device=/dev/dri/renderD128 --group-add", launches[0])
+        self.assertIn("--device=/dev/dri/renderD129 --group-add", launches[0])
         self.assertIn("-sm none", launches[0])
-        self.assertIn("--device=/dev/dri/renderD128 --device=/dev/dri/renderD129", launches[1])
+        self.assertIn("--device=/dev/dri/renderD129 --device=/dev/dri/renderD131", launches[1])
         self.assertNotIn("-sm none", launches[1])
         self.assertEqual([r["tp"] for r in records], [2])
 
@@ -519,8 +519,8 @@ class HostGuardTests(unittest.TestCase):
         with mock.patch.dict(bench_batch.os.environ, {"BENCH_GPU_DEVICE": ""}), mock.patch.object(
             bench_batch, "amd_gpu_memory_mib", return_value=used
         ):
-            self.assertEqual(bench_batch.gpu_memory_in_use("radeon-r9700-sh", 1), [("3", 3000)])
-            self.assertEqual(bench_batch.gpu_memory_in_use("radeon-r9700-sh", 2), [("3", 3000), ("2", 26800)])
+            self.assertEqual(bench_batch.gpu_memory_in_use("radeon-r9700-sh", 1), [("2", 26800)])
+            self.assertEqual(bench_batch.gpu_memory_in_use("radeon-r9700-sh", 2), [("2", 26800), ("1", 57)])
             self.assertEqual(bench_batch.gpu_memory_in_use("rtx-4090-sh", 1), [])
         with mock.patch.object(bench_batch, "amd_gpu_memory_mib", return_value=[217]):
             self.assertEqual(bench_batch.gpu_memory_in_use("ryzen-ai-max-395-03", 1), [("0", 217)])

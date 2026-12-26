@@ -589,8 +589,8 @@ def resolve_image(entry: dict, host_cfg: dict, backend: str, override: str | Non
 # Value = usable weight budget per GPU in GiB (R9700 28GB/卡 rule, 48GB cards keep 4GiB headroom).
 MULTI_GPU_HOSTS = {"rtx-4090-sh": 44, "radeon-r9700-sh": 28, "radeon-w7900d": 44}
 # Default GPUs (amd-smi / nvidia-smi index) per shared host; BENCH_GPU_DEVICE overrides.
-# R9700：amd-smi 3、2 即总线 63、43（ROCm 0、1），11-22 其余 6 张都被别人的容器指定或占用。
-GPU_POOLS = {"radeon-r9700-sh": "3,2"}
+# R9700：amd-smi 2、1 即总线 43、23（ROCm 1、3）。12-26 前是 3、2；3 号的显存被别的常驻服务占着，周测等不到它。
+GPU_POOLS = {"radeon-r9700-sh": "2,1"}
 # The R9700 host has eight NUMA nodes and kernel.numa_balancing=1: the kernel moves the server's memory between
 # the nodes, and the amdgpu compute driver stops the process's GPU queues for every move. That took more than half
 # of the throughput in some runs with 16 or 32 concurrent requests, at random, also with nobody else on the host.
