@@ -5,6 +5,18 @@
   "failures": [
     {
       "model": "qwen3.6-35b-a3b",
+      "quant": "MXFP4_MOE",
+      "backend": "rocm",
+      "concurrency": [
+        1
+      ],
+      "kind": "gpu-oom",
+      "reason": "server container exited before health check passed | E srv  server_run_i: exiting due to model loading error",
+      "at": "2026-12-26T13:22:13Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/51917912102"
+    },
+    {
+      "model": "qwen3.6-35b-a3b",
       "quant": "UD-Q4_K_M",
       "backend": "rocm",
       "concurrency": [
