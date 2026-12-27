@@ -4,6 +4,21 @@
   "host": "ryzen-ai-max-395-04",
   "failures": [
     {
+      "model": "ling-3.0-flash",
+      "quant": "Q4_K_M",
+      "backend": "rocm",
+      "concurrency": [
+        1,
+        4,
+        16,
+        32
+      ],
+      "kind": "gpu-oom",
+      "reason": "server container exited before health check passed | E srv  server_run_i: exiting due to model loading error",
+      "at": "2026-12-27T02:24:14Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/51885941298"
+    },
+    {
       "model": "qwen3.6-35b-a3b",
       "quant": "BF16",
       "backend": "vllm-rocm",
