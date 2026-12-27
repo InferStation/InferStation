@@ -4,6 +4,21 @@
   "host": "ryzen-ai-max-395-04",
   "failures": [
     {
+      "model": "deepseek-v4-flash-0731",
+      "quant": "UD-Q2_K_XL",
+      "backend": "rocm",
+      "concurrency": [
+        1,
+        4,
+        16,
+        32
+      ],
+      "kind": "disk",
+      "reason": "command exited with status 75",
+      "at": "2026-12-27T05:33:01Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/51885941298"
+    },
+    {
       "model": "ling-3.0-flash",
       "quant": "Q4_K_M",
       "backend": "rocm",
@@ -16,6 +31,21 @@
       "kind": "gpu-oom",
       "reason": "server container exited before health check passed | E srv  server_run_i: exiting due to model loading error",
       "at": "2026-12-27T02:24:14Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/51885941298"
+    },
+    {
+      "model": "nemotron-3.5-super-vl-120b-a12b",
+      "quant": "UD-Q4_K_XL",
+      "backend": "rocm",
+      "concurrency": [
+        1,
+        4,
+        16,
+        32
+      ],
+      "kind": "gpu-oom",
+      "reason": "server container exited before health check passed | E srv  server_run_i: exiting due to model loading error",
+      "at": "2026-12-27T04:38:11Z",
       "log_url": "https://github.com/InferStation/InferStation/actions/runs/51885941298"
     },
     {
