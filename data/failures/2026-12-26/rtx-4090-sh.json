@@ -4,6 +4,102 @@
   "host": "rtx-4090-sh",
   "failures": [
     {
+      "model": "gemma-4-26b-a4b-it",
+      "quant": "BF16",
+      "backend": "vllm",
+      "concurrency": [
+        1
+      ],
+      "kind": "disk",
+      "reason": "not enough disk for gemma-4-26b-a4b-it:BF16: need about 62 GiB, have 57 GiB",
+      "at": "2026-12-27T11:00:32Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/51885941298"
+    },
+    {
+      "model": "gemma-4-26b-a4b-it",
+      "quant": "BF16",
+      "backend": "vllm",
+      "concurrency": [
+        4
+      ],
+      "kind": "disk",
+      "reason": "not enough disk for gemma-4-26b-a4b-it:BF16: need about 62 GiB, have 57 GiB",
+      "at": "2026-12-27T11:00:33Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/51885941298"
+    },
+    {
+      "model": "gemma-4-26b-a4b-it",
+      "quant": "BF16",
+      "backend": "vllm",
+      "concurrency": [
+        16
+      ],
+      "kind": "disk",
+      "reason": "not enough disk for gemma-4-26b-a4b-it:BF16: need about 62 GiB, have 57 GiB",
+      "at": "2026-12-27T11:00:34Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/51885941298"
+    },
+    {
+      "model": "gemma-4-26b-a4b-it",
+      "quant": "BF16",
+      "backend": "vllm",
+      "concurrency": [
+        32
+      ],
+      "kind": "disk",
+      "reason": "not enough disk for gemma-4-26b-a4b-it:BF16: need about 62 GiB, have 57 GiB",
+      "at": "2026-12-27T11:00:36Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/51885941298"
+    },
+    {
+      "model": "qwen3.6-27b",
+      "quant": "BF16",
+      "backend": "vllm",
+      "concurrency": [
+        1
+      ],
+      "kind": "disk",
+      "reason": "not enough disk for qwen3.6-27b:BF16: need about 64 GiB, have 57 GiB",
+      "at": "2026-12-27T11:00:38Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/51885941298"
+    },
+    {
+      "model": "qwen3.6-27b",
+      "quant": "BF16",
+      "backend": "vllm",
+      "concurrency": [
+        4
+      ],
+      "kind": "disk",
+      "reason": "not enough disk for qwen3.6-27b:BF16: need about 64 GiB, have 57 GiB",
+      "at": "2026-12-27T11:00:39Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/51885941298"
+    },
+    {
+      "model": "qwen3.6-27b",
+      "quant": "BF16",
+      "backend": "vllm",
+      "concurrency": [
+        16
+      ],
+      "kind": "disk",
+      "reason": "not enough disk for qwen3.6-27b:BF16: need about 64 GiB, have 57 GiB",
+      "at": "2026-12-27T11:00:40Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/51885941298"
+    },
+    {
+      "model": "qwen3.6-27b",
+      "quant": "BF16",
+      "backend": "vllm",
+      "concurrency": [
+        32
+      ],
+      "kind": "disk",
+      "reason": "not enough disk for qwen3.6-27b:BF16: need about 64 GiB, have 57 GiB",
+      "at": "2026-12-27T11:00:41Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/51885941298"
+    },
+    {
       "model": "qwen3.6-35b-a3b",
       "quant": "BF16",
       "backend": "vllm",
