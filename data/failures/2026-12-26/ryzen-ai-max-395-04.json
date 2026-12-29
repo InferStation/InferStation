@@ -15,8 +15,8 @@
       ],
       "kind": "server-exited",
       "reason": "server container exited before health check passed | E model inferstation-bench: not loaded: startup failed with shape this kernel does not serve (see the log)",
-      "at": "2026-12-26T03:15:33Z",
-      "log_url": "https://github.com/InferStation/InferStation/actions/runs/51885941298"
+      "at": "2026-12-29T14:04:09Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/52528014404"
     }
   ]
 }
