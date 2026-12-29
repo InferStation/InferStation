@@ -2,18 +2,5 @@
   "schema_version": 0,
   "run_date": "2026-12-26",
   "host": "radeon-r9700-sh",
-  "failures": [
-    {
-      "model": "qwen3.6-27b",
-      "quant": "BF16",
-      "backend": "vllm-rocm",
-      "concurrency": [
-        1
-      ],
-      "kind": "server-exited",
-      "reason": "server container exited before health check passed | RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {}",
-      "at": "2026-12-29T21:11:15Z",
-      "log_url": "https://github.com/InferStation/InferStation/actions/runs/52544363325"
-    }
-  ]
+  "failures": []
 }
