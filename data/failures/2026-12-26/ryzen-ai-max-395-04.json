@@ -2,5 +2,21 @@
   "schema_version": 0,
   "run_date": "2026-12-26",
   "host": "ryzen-ai-max-395-04",
-  "failures": []
+  "failures": [
+    {
+      "model": "nemotron-3.5-super-vl-120b-a12b",
+      "quant": "UD-Q4_K_XL",
+      "backend": "vulkan",
+      "concurrency": [
+        1,
+        4,
+        16,
+        32
+      ],
+      "kind": "client",
+      "reason": "serve-stream failed: completed=5/16, errors=['completion HTTP 500: {\"error\":{\"code\":500,\"message\":\"Compute error.\",\"type\":\"server_error\"}}', 'completion HTTP 500: {\"error\":{\"code\":500,\"message\":\"Compute error.\",\"type\":\"server_error\"}}', 'completion HTTP 500: {\"error\":{\"code\":500,\"message\":\"Compute e",
+      "at": "2026-12-29T15:52:22Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/52549233000"
+    }
+  ]
 }
