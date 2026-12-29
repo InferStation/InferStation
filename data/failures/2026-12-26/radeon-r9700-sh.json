@@ -4,148 +4,16 @@
   "host": "radeon-r9700-sh",
   "failures": [
     {
-      "model": "gemma-4-26b-a4b-it",
-      "quant": "BF16",
-      "backend": "vllm-rocm",
-      "concurrency": [
-        1
-      ],
-      "kind": "other",
-      "reason": "GPU list '5,6' (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp=4 GPUs",
-      "at": "2026-12-27T23:59:30Z",
-      "log_url": "https://github.com/InferStation/InferStation/actions/runs/52072056941"
-    },
-    {
-      "model": "gemma-4-26b-a4b-it",
-      "quant": "BF16",
-      "backend": "vllm-rocm",
-      "concurrency": [
-        4
-      ],
-      "kind": "other",
-      "reason": "GPU list '5,6' (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp=4 GPUs",
-      "at": "2026-12-27T23:59:30Z",
-      "log_url": "https://github.com/InferStation/InferStation/actions/runs/52072056941"
-    },
-    {
-      "model": "gemma-4-26b-a4b-it",
-      "quant": "BF16",
-      "backend": "vllm-rocm",
-      "concurrency": [
-        16
-      ],
-      "kind": "other",
-      "reason": "GPU list '5,6' (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp=4 GPUs",
-      "at": "2026-12-27T23:59:30Z",
-      "log_url": "https://github.com/InferStation/InferStation/actions/runs/52072056941"
-    },
-    {
-      "model": "gemma-4-26b-a4b-it",
-      "quant": "BF16",
-      "backend": "vllm-rocm",
-      "concurrency": [
-        32
-      ],
-      "kind": "other",
-      "reason": "GPU list '5,6' (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp=4 GPUs",
-      "at": "2026-12-27T23:59:30Z",
-      "log_url": "https://github.com/InferStation/InferStation/actions/runs/52072056941"
-    },
-    {
       "model": "qwen3.6-27b",
       "quant": "BF16",
       "backend": "vllm-rocm",
       "concurrency": [
         1
       ],
-      "kind": "other",
-      "reason": "GPU list '5,6' (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp=4 GPUs",
-      "at": "2026-12-27T23:59:30Z",
-      "log_url": "https://github.com/InferStation/InferStation/actions/runs/52072056941"
-    },
-    {
-      "model": "qwen3.6-27b",
-      "quant": "BF16",
-      "backend": "vllm-rocm",
-      "concurrency": [
-        4
-      ],
-      "kind": "other",
-      "reason": "GPU list '5,6' (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp=4 GPUs",
-      "at": "2026-12-27T23:59:30Z",
-      "log_url": "https://github.com/InferStation/InferStation/actions/runs/52072056941"
-    },
-    {
-      "model": "qwen3.6-27b",
-      "quant": "BF16",
-      "backend": "vllm-rocm",
-      "concurrency": [
-        16
-      ],
-      "kind": "other",
-      "reason": "GPU list '5,6' (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp=4 GPUs",
-      "at": "2026-12-27T23:59:30Z",
-      "log_url": "https://github.com/InferStation/InferStation/actions/runs/52072056941"
-    },
-    {
-      "model": "qwen3.6-27b",
-      "quant": "BF16",
-      "backend": "vllm-rocm",
-      "concurrency": [
-        32
-      ],
-      "kind": "other",
-      "reason": "GPU list '5,6' (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp=4 GPUs",
-      "at": "2026-12-27T23:59:30Z",
-      "log_url": "https://github.com/InferStation/InferStation/actions/runs/52072056941"
-    },
-    {
-      "model": "qwen3.6-35b-a3b",
-      "quant": "BF16",
-      "backend": "vllm-rocm",
-      "concurrency": [
-        1
-      ],
-      "kind": "other",
-      "reason": "GPU list '5,6' (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp=4 GPUs",
-      "at": "2026-12-27T14:26:15Z",
-      "log_url": "https://github.com/InferStation/InferStation/actions/runs/52072056941"
-    },
-    {
-      "model": "qwen3.6-35b-a3b",
-      "quant": "BF16",
-      "backend": "vllm-rocm",
-      "concurrency": [
-        4
-      ],
-      "kind": "other",
-      "reason": "GPU list '5,6' (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp=4 GPUs",
-      "at": "2026-12-27T14:26:15Z",
-      "log_url": "https://github.com/InferStation/InferStation/actions/runs/52072056941"
-    },
-    {
-      "model": "qwen3.6-35b-a3b",
-      "quant": "BF16",
-      "backend": "vllm-rocm",
-      "concurrency": [
-        16
-      ],
-      "kind": "other",
-      "reason": "GPU list '5,6' (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp=4 GPUs",
-      "at": "2026-12-27T14:26:15Z",
-      "log_url": "https://github.com/InferStation/InferStation/actions/runs/52072056941"
-    },
-    {
-      "model": "qwen3.6-35b-a3b",
-      "quant": "BF16",
-      "backend": "vllm-rocm",
-      "concurrency": [
-        32
-      ],
-      "kind": "other",
-      "reason": "GPU list '5,6' (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp=4 GPUs",
-      "at": "2026-12-27T14:26:15Z",
-      "log_url": "https://github.com/InferStation/InferStation/actions/runs/52072056941"
+      "kind": "server-exited",
+      "reason": "server container exited before health check passed | RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {}",
+      "at": "2026-12-29T21:11:15Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/52544363325"
     }
   ]
 }
