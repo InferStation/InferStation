@@ -1007,7 +1007,9 @@ runs:
   - { host: dgx-spark-01, model: minicpm5-2b, quant: Q4_K_M, npls: [1, 4, 16, 32] }
   - { host: dgx-spark-01, model: minicpm5-2b, quant: Q4_K_M, backend: vulkan, npls: [1, 4, 16, 32] }
   - { host: dgx-spark-01, model: deepseek-v4-flash-0731, quant: UD-Q2_K_XL, npls: [1, 4, 16, 32], weekly_hosts: [ryzen-ai-max-395-03], llama_args: "--load-mode none" }
-  - { host: dgx-spark-01, model: deepseek-v4-flash-0731, quant: UD-Q2_K_XL, backend: vulkan, npls: [1, 4, 16, 32], weekly_hosts: [ryzen-ai-max-395-03], llama_args: "--load-mode none" }
+  # Spark, Vulkan: llama-server crashes (segmentation fault) while it sets up the context for 32 slots, with 20 GB of memory
+  # still free. It starts when Vulkan buffers are capped at 1 GiB; 2 GiB still crashes (build 13709).
+  - { host: dgx-spark-01, model: deepseek-v4-flash-0731, quant: UD-Q2_K_XL, backend: vulkan, npls: [1, 4, 16, 32], weekly_hosts: [ryzen-ai-max-395-03], llama_args: "--load-mode none", docker_extra: "--device nvidia.com/gpu=all -e NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics -e GGML_VK_FORCE_MAX_BUFFER_SIZE=1073741824" }
 
   # ---- 2026-12 Qwen4-35B-A3B ----
   # llama.cpp UD-Q4_K_M expands to every weekly host; Q8_0 (~37 GB) only to the
