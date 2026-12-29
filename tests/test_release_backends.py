@@ -113,9 +113,7 @@ class LaunchGroupTests(unittest.TestCase):
 
     @staticmethod
     def host_group(name):
-        if name != "video":
-            raise KeyError(name)
-        return mock.Mock(gr_gid=44)
+        return mock.Mock(gr_gid={"video": 44, "render": 992}[name])
 
     def test_group_names_become_the_hosts_numbers(self):
         with mock.patch.object(bench_batch.grp, "getgrnam", side_effect=self.host_group):
@@ -153,7 +151,9 @@ class LaunchGroupTests(unittest.TestCase):
                 launch = [c for c in commands if " run -d " in c]
                 self.assertEqual(len(launch), 1)
                 self.assertIn("--group-add 44 ", launch[0])
-                self.assertNotIn("--group-add video", launch[0])
+                self.assertNotRegex(launch[0], "--group-add (video|render)")
+                if run["backend"] == "radiance":  # its image does not run as root
+                    self.assertIn("--group-add 992 ", launch[0])
 
 
 class ReleaseSkipTests(unittest.TestCase):

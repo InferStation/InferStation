@@ -137,9 +137,11 @@ BACKENDS = {
         "engine_slug": "radiance",
         "engine_backend": "ROCm/HIP",
         "build_flags": "",
+        # 2.13.0 and later run as an ordinary user (2.10.1 ran as root). On Halo only the `render` group may open the GPU;
+        # without it Radiance falls back to the CPU and stops with "shape this kernel does not serve".
         "docker_extra": (
             "--device=/dev/kfd --device=/dev/dri "
-            "--group-add video --security-opt seccomp=unconfined "
+            "--group-add video --group-add render --security-opt seccomp=unconfined "
             "--init --ulimit memlock=-1:-1"
         ),
         "file_suffix": "radiance",
