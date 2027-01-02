@@ -17,6 +17,42 @@
     },
     {
       "model": "gemma-4-26b-a4b-it",
+      "quant": "BF16",
+      "backend": "vllm-rocm",
+      "concurrency": [
+        4
+      ],
+      "kind": "other",
+      "reason": "GPU list '2,1' (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp=4 GPUs",
+      "at": "2027-01-02T09:32:42Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
+    },
+    {
+      "model": "gemma-4-26b-a4b-it",
+      "quant": "BF16",
+      "backend": "vllm-rocm",
+      "concurrency": [
+        16
+      ],
+      "kind": "other",
+      "reason": "GPU list '2,1' (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp=4 GPUs",
+      "at": "2027-01-02T09:32:42Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
+    },
+    {
+      "model": "gemma-4-26b-a4b-it",
+      "quant": "BF16",
+      "backend": "vllm-rocm",
+      "concurrency": [
+        32
+      ],
+      "kind": "other",
+      "reason": "GPU list '2,1' (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp=4 GPUs",
+      "at": "2027-01-02T09:32:42Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
+    },
+    {
+      "model": "gemma-4-26b-a4b-it",
       "quant": "MXFP4_MOE",
       "backend": "rocm",
       "concurrency": [
@@ -1933,6 +1969,171 @@
       "kind": "gpu-busy",
       "reason": "GPU in use by another process (GPU 2: 28088 MiB; idle limit 2048 MiB); refusing to measure on a shared GPU",
       "at": "2027-01-02T09:32:03Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
+    },
+    {
+      "model": "granite-4.2-30b",
+      "quant": "Q4_K_M",
+      "backend": "rocm",
+      "concurrency": [
+        1,
+        4,
+        16,
+        32
+      ],
+      "kind": "gpu-busy",
+      "reason": "GPU in use by another process (GPU 2: 28088 MiB; idle limit 2048 MiB); refusing to measure on a shared GPU",
+      "at": "2027-01-02T09:32:44Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
+    },
+    {
+      "model": "granite-4.2-30b",
+      "quant": "Q4_K_M",
+      "backend": "vulkan",
+      "concurrency": [
+        1,
+        4,
+        16,
+        32
+      ],
+      "kind": "gpu-busy",
+      "reason": "GPU in use by another process (GPU 2: 28088 MiB; idle limit 2048 MiB); refusing to measure on a shared GPU",
+      "at": "2027-01-02T09:32:44Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
+    },
+    {
+      "model": "granite-4.2-8b",
+      "quant": "Q4_K_M",
+      "backend": "rocm",
+      "concurrency": [
+        1,
+        4,
+        16,
+        32
+      ],
+      "kind": "gpu-busy",
+      "reason": "GPU in use by another process (GPU 2: 28088 MiB; idle limit 2048 MiB); refusing to measure on a shared GPU",
+      "at": "2027-01-02T09:32:43Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
+    },
+    {
+      "model": "granite-4.2-8b",
+      "quant": "Q4_K_M",
+      "backend": "vulkan",
+      "concurrency": [
+        1,
+        4,
+        16,
+        32
+      ],
+      "kind": "gpu-busy",
+      "reason": "GPU in use by another process (GPU 2: 28088 MiB; idle limit 2048 MiB); refusing to measure on a shared GPU",
+      "at": "2027-01-02T09:32:43Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
+    },
+    {
+      "model": "lfm2.5-24b-a2b",
+      "quant": "UD-Q4_K_XL",
+      "backend": "rocm",
+      "concurrency": [
+        1,
+        4,
+        16,
+        32
+      ],
+      "kind": "gpu-busy",
+      "reason": "GPU in use by another process (GPU 2: 28088 MiB; idle limit 2048 MiB); refusing to measure on a shared GPU",
+      "at": "2027-01-02T09:32:44Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
+    },
+    {
+      "model": "lfm2.5-24b-a2b",
+      "quant": "UD-Q4_K_XL",
+      "backend": "vulkan",
+      "concurrency": [
+        1,
+        4,
+        16,
+        32
+      ],
+      "kind": "gpu-busy",
+      "reason": "GPU in use by another process (GPU 2: 28088 MiB; idle limit 2048 MiB); refusing to measure on a shared GPU",
+      "at": "2027-01-02T09:32:44Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
+    },
+    {
+      "model": "lfm3-1.7b",
+      "quant": "Q4_K_M",
+      "backend": "rocm",
+      "concurrency": [
+        1,
+        4,
+        16,
+        32
+      ],
+      "kind": "gpu-busy",
+      "reason": "GPU in use by another process (GPU 2: 28088 MiB; idle limit 2048 MiB); refusing to measure on a shared GPU",
+      "at": "2027-01-02T09:32:45Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
+    },
+    {
+      "model": "lfm3-1.7b",
+      "quant": "Q4_K_M",
+      "backend": "vulkan",
+      "concurrency": [
+        1,
+        4,
+        16,
+        32
+      ],
+      "kind": "gpu-busy",
+      "reason": "GPU in use by another process (GPU 2: 28088 MiB; idle limit 2048 MiB); refusing to measure on a shared GPU",
+      "at": "2027-01-02T09:32:45Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
+    },
+    {
+      "model": "ling-3.0-tiny",
+      "quant": "Q4_K_M",
+      "backend": "rocm",
+      "concurrency": [
+        1,
+        4,
+        16,
+        32
+      ],
+      "kind": "gpu-busy",
+      "reason": "GPU in use by another process (GPU 2: 28088 MiB; idle limit 2048 MiB); refusing to measure on a shared GPU",
+      "at": "2027-01-02T09:32:45Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
+    },
+    {
+      "model": "ling-3.0-tiny",
+      "quant": "Q4_K_M",
+      "backend": "vulkan",
+      "concurrency": [
+        1,
+        4,
+        16,
+        32
+      ],
+      "kind": "gpu-busy",
+      "reason": "GPU in use by another process (GPU 2: 28088 MiB; idle limit 2048 MiB); refusing to measure on a shared GPU",
+      "at": "2027-01-02T09:32:45Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
+    },
+    {
+      "model": "mimo-v2.6-distill-qwen-9b",
+      "quant": "Q4_K_M",
+      "backend": "rocm",
+      "concurrency": [
+        1,
+        4,
+        16,
+        32
+      ],
+      "kind": "gpu-busy",
+      "reason": "GPU in use by another process (GPU 2: 28088 MiB; idle limit 2048 MiB); refusing to measure on a shared GPU",
+      "at": "2027-01-02T09:32:45Z",
       "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
     },
     {
@@ -1948,6 +2149,54 @@
       "kind": "gpu-busy",
       "reason": "GPU in use by another process (GPU 2: 28088 MiB; idle limit 2048 MiB); refusing to measure on a shared GPU",
       "at": "2027-01-02T09:30:34Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
+    },
+    {
+      "model": "qwen3.6-27b",
+      "quant": "BF16",
+      "backend": "vllm-rocm",
+      "concurrency": [
+        1
+      ],
+      "kind": "other",
+      "reason": "GPU list '2,1' (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp=4 GPUs",
+      "at": "2027-01-02T09:32:43Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
+    },
+    {
+      "model": "qwen3.6-27b",
+      "quant": "BF16",
+      "backend": "vllm-rocm",
+      "concurrency": [
+        4
+      ],
+      "kind": "other",
+      "reason": "GPU list '2,1' (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp=4 GPUs",
+      "at": "2027-01-02T09:32:43Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
+    },
+    {
+      "model": "qwen3.6-27b",
+      "quant": "BF16",
+      "backend": "vllm-rocm",
+      "concurrency": [
+        16
+      ],
+      "kind": "other",
+      "reason": "GPU list '2,1' (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp=4 GPUs",
+      "at": "2027-01-02T09:32:43Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
+    },
+    {
+      "model": "qwen3.6-27b",
+      "quant": "BF16",
+      "backend": "vllm-rocm",
+      "concurrency": [
+        32
+      ],
+      "kind": "other",
+      "reason": "GPU list '2,1' (BENCH_GPU_DEVICE or GPU_POOLS) has fewer than tp=4 GPUs",
+      "at": "2027-01-02T09:32:43Z",
       "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
     },
     {
@@ -6220,6 +6469,36 @@
       "kind": "gpu-busy",
       "reason": "GPU in use by another process (GPU 2: 28088 MiB; idle limit 2048 MiB); refusing to measure on a shared GPU",
       "at": "2027-01-02T09:31:21Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
+    },
+    {
+      "model": "qwen3.8-27b",
+      "quant": "UD-Q4_K_M",
+      "backend": "rocm",
+      "concurrency": [
+        1,
+        4,
+        16,
+        32
+      ],
+      "kind": "gpu-busy",
+      "reason": "GPU in use by another process (GPU 2: 28088 MiB; idle limit 2048 MiB); refusing to measure on a shared GPU",
+      "at": "2027-01-02T09:32:43Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
+    },
+    {
+      "model": "qwen3.8-27b",
+      "quant": "UD-Q4_K_M",
+      "backend": "vulkan",
+      "concurrency": [
+        1,
+        4,
+        16,
+        32
+      ],
+      "kind": "gpu-busy",
+      "reason": "GPU in use by another process (GPU 2: 28088 MiB; idle limit 2048 MiB); refusing to measure on a shared GPU",
+      "at": "2027-01-02T09:32:43Z",
       "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
     },
     {
