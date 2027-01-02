@@ -1,0 +1,19 @@
+{
+  "schema_version": 0,
+  "run_date": "2027-01-02",
+  "host": "rtx-4090-sh",
+  "failures": [
+    {
+      "model": "qwen3.6-35b-a3b",
+      "quant": "UD-Q3_K_S",
+      "backend": "vulkan",
+      "concurrency": [
+        1
+      ],
+      "kind": "command",
+      "reason": "command exited with status 125",
+      "at": "2027-01-02T10:13:21Z",
+      "log_url": "https://github.com/InferStation/InferStation/actions/runs/53239761482"
+    }
+  ]
+}
